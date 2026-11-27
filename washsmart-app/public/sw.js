@@ -2,7 +2,7 @@
  * Served from /sw.js (see next.config.ts headers: never cached by the browser).
  */
 
-const CACHE = "washsmart-shell-v3";
+const CACHE = "washsmart-shell-v4";
 const SHELL = ["/", "/offline", "/manifest.json"];
 
 self.addEventListener("install", (event) => {
