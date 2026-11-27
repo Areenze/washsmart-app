@@ -619,13 +619,13 @@ export async function deleteWaitlistSignup(id: string): Promise<void> {
 const PARTNER_COLS =
   "id,name,owner_name,phone,whatsapp,email,partner_id,settlement_rate,bank_name,bank_account_last4,address,area,lga,state,gps,hours,services,bays,daily_capacity,years_operating,staff_count,rating,reviews,open_now,status,approved_at,created_at,photos";
 
-/* Public directory columns — the partner_directory view (migration_035)
- * exposes display fields only: no email, WhatsApp, owner name,
- * settlement rate, bank details or auth user id. PARTNER_COLS above
- * stays for the partner's OWN record and admin reads, which the base
- * table now restricts to the owner + admins. */
+/* Public directory columns — the partner_directory view (migration_035,
+ * phone removed by migration_041) exposes display fields only: no email,
+ * WhatsApp, owner name, phone, settlement rate, bank details or auth
+ * user id. PARTNER_COLS above stays for the partner's OWN record and
+ * admin reads, which the base table now restricts to the owner + admins. */
 const PARTNER_PUBLIC_COLS =
-  "id,partner_id,name,phone,address,area,lga,state,gps,hours,services,bays,daily_capacity,years_operating,staff_count,rating,reviews,open_now,status,photos,cac_type,cac_number";
+  "id,partner_id,name,address,area,lga,state,gps,hours,services,bays,daily_capacity,years_operating,staff_count,rating,reviews,open_now,status,photos,cac_type,cac_number";
 
 export async function listApprovedPartners(): Promise<Partner[]> {
   const { data, error } = await getSupabase()

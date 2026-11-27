@@ -104,15 +104,17 @@ export default function PartnerDetail({
             <span className="text-gray-400">Opening hours</span>
             <span className="font-semibold">{partner.hours}</span>
           </div>
-          <div className="flex justify-between">
-            <span className="text-gray-400">Phone</span>
-            <a
-              href={`tel:${partner.phone.replace(/\s/g, "")}`}
-              className="font-semibold text-[#48d87c]"
-            >
-              {partner.phone}
-            </a>
-          </div>
+          {partner.phone ? (
+            <div className="flex justify-between">
+              <span className="text-gray-400">Phone</span>
+              <a
+                href={`tel:${partner.phone.replace(/\s/g, "")}`}
+                className="font-semibold text-[#48d87c]"
+              >
+                {partner.phone}
+              </a>
+            </div>
+          ) : null}
           <div className="flex justify-between">
             <span className="text-gray-400">Address</span>
             <span className="text-right font-semibold">{partner.address}</span>
