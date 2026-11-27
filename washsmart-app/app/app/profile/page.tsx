@@ -34,6 +34,9 @@ export default function ProfilePage() {
   const [touched, setTouched] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
   const [originalPhone, setOriginalPhone] = useState("");
+  const [authEmail, setAuthEmail] = useState("");
+  const [emailVerified, setEmailVerified] = useState<boolean | null>(null);
+  const [emailNote, setEmailNote] = useState<string | null>(null);
   const [carLimit, setCarLimit] = useState(4);
   const [vehicleError, setVehicleError] = useState<string | null>(null);
 
@@ -53,8 +56,33 @@ export default function ProfilePage() {
       } catch {
         /* keep previous */
       }
+      // Email verification state lives on the auth user (email_confirmed_at),
+      // not on the profile row — the phone badge below reads phone_verified.
+      try {
+        const { data } = await getSupabase().auth.getUser();
+        if (data.user) {
+          setAuthEmail(data.user.email ?? "");
+          setEmailVerified(!!data.user.email_confirmed_at);
+        }
+      } catch {
+        /* keep previous */
+      }
     })();
   }, []);
+
+  const resendEmailVerification = async () => {
+    if (!authEmail) return;
+    setEmailNote(null);
+    const { error } = await getSupabase().auth.resend({
+      type: "signup",
+      email: authEmail,
+    });
+    setEmailNote(
+      error
+        ? "Could not send the email just now. Please try again."
+        : "Verification email sent — please check your inbox."
+    );
+  };
 
   const nameOk = profile.name.trim().length > 1;
   const phoneOk = isValidPhone(profile.phone);
@@ -170,6 +198,22 @@ export default function ProfilePage() {
               autoComplete="email"
               className={inputClass(touched && !emailOk)}
             />
+            {emailVerified &&
+            authEmail &&
+            profile.email.trim().toLowerCase() === authEmail.toLowerCase() ? (
+              <p className="mt-1 text-xs font-semibold text-[#48d87c]">✓ Verified</p>
+            ) : emailVerified === false ? (
+              <button
+                type="button"
+                onClick={resendEmailVerification}
+                className="mt-1 inline-block text-xs font-semibold text-[#48d87c] hover:underline"
+              >
+                Verify this email →
+              </button>
+            ) : null}
+            {emailNote && (
+              <p className="mt-1 text-xs text-gray-400">{emailNote}</p>
+            )}
           </Field>
           <Field
             label="Phone number"
