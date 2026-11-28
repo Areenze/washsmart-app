@@ -15,7 +15,7 @@ import type { NextRequest } from "next/server";
  * domain: washsmart.ng serves the full site while this is true. Set it
  * back to false (and redeploy) to restore the "coming soon" holding page
  * instantly. The gate logic below stays in place for that purpose. */
-const GATE_LIFTED = true;
+const GATE_LIFTED = false;
 
 const PUBLIC_HOSTS = new Set(["washsmart.ng", "www.washsmart.ng"]);
 
