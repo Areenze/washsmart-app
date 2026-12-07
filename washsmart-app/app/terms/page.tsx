@@ -56,6 +56,10 @@ const SECTIONS: [string, string][] = [
     "Subscriptions cover the vehicles registered on your account, up to your plan's limit (Basic 1 car, Standard 2 cars, Premium 3 cars, Premium Plus 4 cars). Sharing QR codes, reselling credits, or any attempt to manipulate redemptions may lead to suspension.",
   ],
   [
+    "Your vehicles",
+    "Washes can only be redeemed for vehicles registered on your account. You may change the vehicles on your account at most twice in each 30-day subscription cycle; registering a vehicle into an empty plan slot for the first time does not count as a change. A number plate may be registered to only one WashSMART account at a time — if you sell a vehicle, remove it from your account so the new owner can register it, and if a plate you own is registered on another account in error, contact support and we will transfer it. Removing a vehicle is free and immediate, and never affects your wash credits. If you move to a plan with a lower vehicle limit, vehicles already registered stay covered, but you cannot add another vehicle until your registered vehicles are below the new limit.",
+  ],
+  [
     "Changes",
     "We may update these terms as the service evolves. Continued use after changes means you accept the updated terms. This is a pre-launch version and will be reviewed before public launch.",
   ],
@@ -113,7 +117,7 @@ export default function TermsPage() {
         </Link>
         <h1 className="mt-6 text-4xl font-bold">Terms of Service</h1>
         <p className="mt-2 text-sm text-gray-500">
-          Last updated: November 2026 · Pre-launch version
+          Last updated: December 2026 · Pre-launch version
         </p>
         <div className="mt-8 space-y-8">
           {SECTIONS.map(([title, body]) => (
