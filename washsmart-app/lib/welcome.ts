@@ -202,10 +202,10 @@ Sign in to the Agent App with your email or phone number and your password.</p>
 <ol style="padding-left:20px;">
 <li>Share your agent code with car-wash owners you recruit.</li>
 <li>They enter it on the partner application form.</li>
-<li>Track your referred partners and bounty progress in the Agent App dashboard.</li>
+<li>Track your referred partners and commission in the Agent App dashboard.</li>
 </ol>
 ${btn(`${APP_URL}/agent`, "Open the Agent App")}
-<p style="color:#8a938d;font-size:13px;">Hit 20 verified washes within 60 days of a partner's approval to earn your bounty on that partner.</p>`);
+<p style="color:#8a938d;font-size:13px;">How you earn, per partner you recruit: ₦2,500 when the partner reaches 60 paid washes within 90 days of its first wash, another ₦2,500 at 120 paid washes within 9 months, plus ₦50 for every paid wash in the partner's first 6 months — capped at ₦30,000 per partner, paid monthly after settlement reconciliation.</p>`);
 }
 
 /** Email the newly activated field agent. Never throws. */

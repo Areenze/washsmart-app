@@ -1,15 +1,19 @@
 "use client";
 
-/* /agent/dashboard — the field agent's home: referred partners,
- * bounty-gate progress (20 verified washes within 60 days of approval),
- * and bounty earnings. */
+/* /agent/dashboard — the field agent's home: referred partners and
+ * commission under the locked structure (migration_051): ₦5,000
+ * activation bonus split across 60/120 paid washes, ₦50/wash trail
+ * for the partner's first 6 months, ₦30,000 cap per partner. */
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  AGENT_BOUNTY_GATE_DAYS,
-  AGENT_BOUNTY_GATE_WASHES,
-  AGENT_BOUNTY_NGN,
+  AGENT_PARTNER_CAP_NGN,
+  AGENT_TRAIL_MONTHS,
+  AGENT_TRAIL_NGN,
+  AGENT_TRANCHE_1_WASHES,
+  AGENT_TRANCHE_2_WASHES,
+  AGENT_TRANCHE_NGN,
   currentAgentSession,
   getAgentApplications,
   getAgentReferrals,
@@ -19,22 +23,35 @@ import QRCode from "@/components/qrcode";
 
 const ngn = (n: number) => `₦${Math.round(n).toLocaleString("en-NG")}`;
 
-type GateState = "hit" | "progress" | "expired" | "pending";
+const DAY = 24 * 3600 * 1000;
 
-function gateState(r: AgentReferral): GateState {
-  if (r.washes_gate >= AGENT_BOUNTY_GATE_WASHES) return "hit";
+type PartnerState =
+  | "pending"
+  | "awaiting-wash"
+  | "earning"
+  | "bonus2"
+  | "capped"
+  | "completed";
+
+function partnerState(r: AgentReferral): PartnerState {
   if (!r.approved_at) return "pending";
-  const deadline =
-    new Date(r.approved_at).getTime() +
-    AGENT_BOUNTY_GATE_DAYS * 24 * 3600 * 1000;
-  return Date.now() > deadline ? "expired" : "progress";
+  if (!r.first_wash_at) return "awaiting-wash";
+  if (r.earned_ngn >= AGENT_PARTNER_CAP_NGN) return "capped";
+  const act = new Date(r.first_wash_at).getTime();
+  const now = Date.now();
+  if (now < act + AGENT_TRAIL_MONTHS * 30.44 * DAY) return "earning";
+  if (now < act + 9 * 30.44 * DAY && r.washes_9mo < AGENT_TRANCHE_2_WASHES)
+    return "bonus2";
+  return "completed";
 }
 
-const GATE_LABEL: Record<GateState, string> = {
-  hit: "✅ Gate hit",
-  progress: "🎯 In progress",
-  expired: "⏳ Window passed",
+const STATE_LABEL: Record<PartnerState, string> = {
   pending: "🕐 Awaiting approval",
+  "awaiting-wash": "🚿 Awaiting first wash",
+  earning: "✅ Earning",
+  bonus2: "🎯 Bonus 2 still open",
+  capped: "🏆 Cap reached",
+  completed: "✔ Completed",
 };
 
 export default function AgentDashboard() {
@@ -69,8 +86,7 @@ export default function AgentDashboard() {
 
   const active = referrals.filter((r) => r.status === "approved");
   const totalWashes = referrals.reduce((s, r) => s + r.washes_total, 0);
-  const gatesHit = referrals.filter((r) => gateState(r) === "hit").length;
-  const earned = gatesHit * AGENT_BOUNTY_NGN;
+  const earned = referrals.reduce((s, r) => s + r.earned_ngn, 0);
 
   return (
     <div>
@@ -87,7 +103,7 @@ export default function AgentDashboard() {
         <Stat label="Partners referred" value={String(referrals.length)} />
         <Stat label="Active partners" value={String(active.length)} />
         <Stat label="Total washes" value={totalWashes.toLocaleString()} />
-        <Stat label="Bounties earned" value={ngn(earned)} sub={`${gatesHit} gate${gatesHit === 1 ? "" : "s"} hit`} />
+        <Stat label="Commission earned" value={ngn(earned)} sub="Paid monthly after reconciliation" />
       </div>
 
       {agent && (
@@ -211,14 +227,22 @@ export default function AgentDashboard() {
       </Link>
 
       <div className="mt-8 rounded-3xl bg-[#111a14] p-6">
-        <h2 className="text-lg font-bold">
-          🎯 Bounty gate: {AGENT_BOUNTY_GATE_WASHES} washes in{" "}
-          {AGENT_BOUNTY_GATE_DAYS} days → {ngn(AGENT_BOUNTY_NGN)}
-        </h2>
-        <p className="mt-1 text-sm text-gray-400">
-          Each approved partner that reaches {AGENT_BOUNTY_GATE_WASHES} verified
-          washes within {AGENT_BOUNTY_GATE_DAYS} days of approval earns you a{" "}
-          {ngn(AGENT_BOUNTY_NGN)} bounty.
+        <h2 className="text-lg font-bold">💰 How you earn</h2>
+        <p className="mt-1 text-sm leading-relaxed text-gray-400">
+          For every partner you recruit: an{" "}
+          <span className="font-bold text-gray-200">
+            activation bonus of {ngn(AGENT_TRANCHE_NGN * 2)}
+          </span>{" "}
+          — {ngn(AGENT_TRANCHE_NGN)} when the partner reaches{" "}
+          {AGENT_TRANCHE_1_WASHES} paid washes within 90 days of its first
+          wash, and another {ngn(AGENT_TRANCHE_NGN)} at {AGENT_TRANCHE_2_WASHES}{" "}
+          paid washes within 9 months — plus a{" "}
+          <span className="font-bold text-gray-200">
+            {ngn(AGENT_TRAIL_NGN)} trail on every paid wash
+          </span>{" "}
+          in the partner's first {AGENT_TRAIL_MONTHS} months. Capped at{" "}
+          {ngn(AGENT_PARTNER_CAP_NGN)} per partner, paid monthly after
+          settlement reconciliation.
         </p>
       </div>
 
@@ -234,39 +258,90 @@ export default function AgentDashboard() {
       ) : (
         <div className="space-y-3">
           {referrals.map((r) => {
-            const g = gateState(r);
-            const pct = Math.min(
+            const st = partnerState(r);
+            const pct1 = Math.min(
               100,
-              Math.round((r.washes_gate / AGENT_BOUNTY_GATE_WASHES) * 100)
+              Math.round((r.washes_90d / AGENT_TRANCHE_1_WASHES) * 100)
             );
+            const pct2 = Math.min(
+              100,
+              Math.round((r.washes_9mo / AGENT_TRANCHE_2_WASHES) * 100)
+            );
+            const trailEnd = r.first_wash_at
+              ? new Date(
+                  new Date(r.first_wash_at).getTime() +
+                    AGENT_TRAIL_MONTHS * 30.44 * DAY
+                )
+              : null;
+            const trailActive = trailEnd !== null && Date.now() < trailEnd.getTime();
             return (
               <div key={r.partner_id} className="rounded-2xl bg-[#111a14] p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="font-bold">{r.name}</p>
                     <p className="text-sm text-gray-400">
-                      {r.area} · {r.washes_total} wash
-                      {r.washes_total === 1 ? "" : "es"} total
+                      {r.area} · {r.washes_total} paid wash
+                      {r.washes_total === 1 ? "" : "es"} ·{" "}
+                      <span className="font-bold text-[#48d87c]">
+                        {ngn(r.earned_ngn)} earned
+                      </span>
                     </p>
                   </div>
                   <span className="rounded-full bg-white/5 px-3 py-1 text-xs font-bold text-gray-300">
-                    {GATE_LABEL[g]}
+                    {STATE_LABEL[st]}
                   </span>
                 </div>
-                <div className="mt-3">
-                  <div className="flex justify-between text-xs text-gray-400">
-                    <span>Bounty gate progress</span>
-                    <span className="font-bold text-[#48d87c]">
-                      {r.washes_gate}/{AGENT_BOUNTY_GATE_WASHES} washes
-                    </span>
+                {r.first_wash_at ? (
+                  <div className="mt-3 space-y-3">
+                    <div>
+                      <div className="flex justify-between text-xs text-gray-400">
+                        <span>
+                          Bonus 1 — {ngn(AGENT_TRANCHE_NGN)} at{" "}
+                          {AGENT_TRANCHE_1_WASHES} washes in 90 days
+                        </span>
+                        <span className="font-bold text-[#48d87c]">
+                          {Math.min(r.washes_90d, AGENT_TRANCHE_1_WASHES)}/
+                          {AGENT_TRANCHE_1_WASHES}
+                        </span>
+                      </div>
+                      <div className="mt-1 h-2 overflow-hidden rounded-full bg-white/10">
+                        <div
+                          className="h-full rounded-full bg-[#20a957]"
+                          style={{ width: `${pct1}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-xs text-gray-400">
+                        <span>
+                          Bonus 2 — {ngn(AGENT_TRANCHE_NGN)} at{" "}
+                          {AGENT_TRANCHE_2_WASHES} washes in 9 months
+                        </span>
+                        <span className="font-bold text-[#48d87c]">
+                          {Math.min(r.washes_9mo, AGENT_TRANCHE_2_WASHES)}/
+                          {AGENT_TRANCHE_2_WASHES}
+                        </span>
+                      </div>
+                      <div className="mt-1 h-2 overflow-hidden rounded-full bg-white/10">
+                        <div
+                          className="h-full rounded-full bg-[#20a957]"
+                          style={{ width: `${pct2}%` }}
+                        />
+                      </div>
+                    </div>
+                    <p className="text-xs text-gray-500">
+                      {trailActive
+                        ? `Trail active: +${ngn(AGENT_TRAIL_NGN)} per paid wash until ${trailEnd!.toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" })} · ${r.washes_trail} trail washes so far`
+                        : `Trail ended ${trailEnd!.toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" })} · ${r.washes_trail} trail washes earned`}
+                    </p>
                   </div>
-                  <div className="mt-1 h-2 overflow-hidden rounded-full bg-white/10">
-                    <div
-                      className={`h-full rounded-full ${g === "hit" ? "bg-[#2ed06a]" : "bg-[#20a957]"}`}
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                </div>
+                ) : (
+                  <p className="mt-3 text-xs text-gray-500">
+                    {r.approved_at
+                      ? "Earnings start with this partner's first paid wash."
+                      : "Earnings start once this partner is approved and completes its first paid wash."}
+                  </p>
+                )}
               </div>
             );
           })}

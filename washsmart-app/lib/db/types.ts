@@ -139,15 +139,25 @@ export interface AgentReferral {
   area: string;
   status: string;
   approved_at: string | null;
+  /** Activation date (locked structure, migration_051): first paid verified wash. */
+  first_wash_at: string | null;
+  /** Paid verified washes, all time (excludes referral/gift packs and extras). */
   washes_total: number;
-  washes_gate: number; // washes within 60 days of approval
+  /** Paid verified washes within 90 days of activation (tranche 1 test). */
+  washes_90d: number;
+  /** Paid verified washes within 9 months of activation (tranche 2 test). */
+  washes_9mo: number;
+  /** Paid verified washes within 6 months of activation (trail base). */
+  washes_trail: number;
+  /** Commission earned on this partner under the locked structure, capped at ₦30,000. */
+  earned_ngn: number;
 }
 
 export interface AgentOverviewRow extends Agent {
   partners_referred: number;
   partners_active: number;
   washes_total: number;
-  gates_hit: number;
+  commission_earned: number;
 }
 
 export interface Plan {

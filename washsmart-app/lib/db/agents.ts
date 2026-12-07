@@ -19,11 +19,20 @@ import type {
 } from "./types";
 
 /* ------------------------------------------------------------------ */
-/* Compensation — PROPOSED figures only. Mm has not approved these.    */
+/* Compensation — LOCKED by Mm 2026-12-07 (offer letter same date).   */
+/* Per recruited partner: ₦5,000 activation bonus split ₦2,500 at 60  */
+/* paid verified washes within 90 days of activation + ₦2,500 at 120  */
+/* within 9 months; ₦50/wash trail for the first 6 months from        */
+/* activation; ₦30,000 lifetime cap. Activation = first paid wash.    */
+/* The earnings maths lives in the RPCs (migration_051).              */
 /* ------------------------------------------------------------------ */
-export const AGENT_BOUNTY_NGN = 10000; // per partner, once the gate is hit
-export const AGENT_BOUNTY_GATE_WASHES = 20; // verified washes…
-export const AGENT_BOUNTY_GATE_DAYS = 60; // …within 60 days of partner approval
+export const AGENT_TRANCHE_NGN = 2500;
+export const AGENT_TRANCHE_1_WASHES = 60;
+export const AGENT_TRANCHE_1_DAYS = 90;
+export const AGENT_TRANCHE_2_WASHES = 120;
+export const AGENT_TRAIL_NGN = 50;
+export const AGENT_TRAIL_MONTHS = 6;
+export const AGENT_PARTNER_CAP_NGN = 30000;
 
 export const AGENT_SESSION_KEY = "washsmart_agent_session";
 
@@ -166,7 +175,7 @@ export async function currentAgentSessionStrict(): Promise<Agent | undefined> {
   return getAgent(id);
 }
 
-/** Referred partners for the signed-in agent, with bounty-gate progress. */
+/** Referred partners for the signed-in agent, with commission progress. */
 export async function getAgentReferrals(): Promise<AgentReferral[]> {
   const { data, error } = await getSupabase().rpc("agent_referrals");
   if (error) throw error;
@@ -198,7 +207,7 @@ export async function listAgents(): Promise<AgentOverviewRow[]> {
     partners_referred: Number(r.partners_referred ?? 0),
     partners_active: Number(r.partners_active ?? 0),
     washes_total: Number(r.washes_total ?? 0),
-    gates_hit: Number(r.gates_hit ?? 0),
+    commission_earned: Number(r.commission_earned ?? 0),
   }));
 }
 

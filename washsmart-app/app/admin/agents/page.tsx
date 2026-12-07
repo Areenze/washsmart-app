@@ -8,7 +8,9 @@
 import { useEffect, useState } from "react";
 import { Badge, EmptyState, Field, inputClass } from "@/components/ui";
 import {
-  AGENT_BOUNTY_NGN,
+  AGENT_PARTNER_CAP_NGN,
+  AGENT_TRAIL_NGN,
+  AGENT_TRANCHE_NGN,
   createAgent,
   linkAgentLogin,
   listAgents,
@@ -218,8 +220,9 @@ export default function AdminAgentsPage() {
         <div>
           <h1 className="text-3xl font-bold">Field Agents</h1>
           <p className="mt-1 text-gray-400">
-            {agents.length} agent{agents.length === 1 ? "" : "s"} · bounty{" "}
-            {ngn(AGENT_BOUNTY_NGN)} per 20-wash gate
+            {agents.length} agent{agents.length === 1 ? "" : "s"} · commission:{" "}
+            {ngn(AGENT_TRANCHE_NGN * 2)} activation + {ngn(AGENT_TRAIL_NGN)}/wash
+            trail · {ngn(AGENT_PARTNER_CAP_NGN)} cap per partner
           </p>
         </div>
       </div>
@@ -350,8 +353,8 @@ export default function AdminAgentsPage() {
                     </p>
                     <p className="mt-1 text-xs text-gray-500">
                       {a.partners_referred} referred · {a.partners_active}{" "}
-                      active · {a.washes_total} washes · {a.gates_hit} gate
-                      {a.gates_hit === 1 ? "" : "s"} hit
+                      active · {a.washes_total} paid washes ·{" "}
+                      {ngn(a.commission_earned)} commission earned
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
