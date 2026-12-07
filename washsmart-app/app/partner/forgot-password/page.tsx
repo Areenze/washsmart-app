@@ -49,7 +49,11 @@ export default function PartnerForgotPassword() {
         );
       }
       const { email } = lookup[0] as { email: string };
-      const redirectTo = `${window.location.origin}/partner/reset-password`;
+      // Canonical partner door, NOT window.location.origin: Supabase
+      // only honours redirect URLs on its allowlist, and a link
+      // requested from a preview/apex origin otherwise degrades to
+      // the site root (proved in the 2026-12-07 auth logs).
+      const redirectTo = "https://partner.washsmart.ng/partner/reset-password";
       const { error: resetError } = await sb.auth.resetPasswordForEmail(email, {
         redirectTo,
       });

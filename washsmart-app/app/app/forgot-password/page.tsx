@@ -22,7 +22,11 @@ export default function ForgotPasswordPage() {
     }
     setPhase("sending");
     setError(null);
-    const redirectTo = `${window.location.origin}/app/reset-password`;
+    // Canonical apex, NOT window.location.origin: Supabase only
+    // honours redirect URLs on its allowlist, and a link requested
+    // from a preview origin otherwise degrades to the site root
+    // (proved in the 2026-12-07 auth logs).
+    const redirectTo = "https://washsmart.ng/app/reset-password";
     const res = await sendPasswordResetEmail(email, redirectTo);
     if (!res.ok) {
       setError(res.error ?? "Could not send the reset email.");
