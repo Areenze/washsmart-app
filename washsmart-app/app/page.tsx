@@ -12,7 +12,7 @@ import { Brand, IconChip, Logo, Reveal } from "@/components/ui";
 import { getPlans } from "@/lib/db/store";
 import type { Plan } from "@/lib/db/types";
 
-const SLIDES = ["/images/hero-1.jpg", "/images/hero-2.jpg", "/images/hero-3.jpg"];
+const SLIDES = ["/images/hero-lagos.jpg", "/images/hero-1.jpg", "/images/hero-2.jpg", "/images/hero-3.jpg"];
 const SLIDE_MS = 5000;
 
 const STEPS: [string, string, string][] = [
