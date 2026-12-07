@@ -22,6 +22,11 @@ export interface Partner {
   bankName: string;
   /** last 4 digits of the settlement account, for display */
   bankLast4: string;
+  /** Name on the settlement account (migration_045). */
+  bankAccountName?: string;
+  /** Full settlement account number — populated ONLY on admin reads
+   *  (PARTNER_COLS); the partner's own reads use bankLast4. */
+  bankAccountNumber?: string;
   address: string;
   area: string;
   lga: string;
@@ -96,6 +101,16 @@ export interface PartnerApplication {
    *  company); empty when unregistered. Powers the Verified Business badge. */
   cacType: string;
   cacNumber: string;
+  /** Settlement bank (migration_045): captured on the Settlement step;
+   *  `verified` is true when the account name came back from
+   *  Paystack's resolution API rather than being typed in. */
+  bank: {
+    bankCode: string;
+    bankName: string;
+    accountNumber: string;
+    accountName: string;
+    verified: boolean;
+  };
   photos: {
     business: string[];
     location: string[];

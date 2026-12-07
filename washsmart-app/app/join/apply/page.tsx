@@ -5,7 +5,7 @@
  * review → success (ref WS-2026-XXXX, Pending Review).
  */
 
-import { Suspense, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -63,6 +63,7 @@ const STEP_TITLES = [
   "Business Operations",
   "Services",
   "Verification",
+  "Settlement Bank",
   "Review & Submit",
 ];
 
@@ -85,6 +86,7 @@ const emptyDraft: Draft = {
   agentCode: "",
   cacType: "",
   cacNumber: "",
+  bank: { bankCode: "", bankName: "", accountNumber: "", accountName: "", verified: false },
   photos: { business: [], location: [] },
 };
 
@@ -205,6 +207,57 @@ function ApplyWizard() {
   const setOps = (k: keyof Draft["operations"], v: string) =>
     setDraft((d) => ({ ...d, operations: { ...d.operations, [k]: v } }));
 
+  // Settlement bank (step 5): bank list + Paystack account resolution.
+  const [bankList, setBankList] = useState<{ name: string; code: string }[]>([]);
+  const [resolving, setResolving] = useState(false);
+  const [resolveError, setResolveError] = useState("");
+  const [bankConfirmed, setBankConfirmed] = useState(false);
+  const setBank = (patch: Partial<Draft["bank"]>) =>
+    setDraft((d) => ({ ...d, bank: { ...d.bank, ...patch } }));
+  // Changing the bank or the number invalidates any earlier resolution.
+  const setBankIdentity = (patch: Partial<Draft["bank"]>) => {
+    setBank({ ...patch, accountName: "", verified: false });
+    setBankConfirmed(false);
+    setResolveError("");
+  };
+  useEffect(() => {
+    fetch("/api/banks")
+      .then((r) => r.json())
+      .then((j) => {
+        if (j?.ok) setBankList(j.banks ?? []);
+      })
+      .catch(() => {});
+  }, []);
+  const resolveAccount = async () => {
+    setResolving(true);
+    setResolveError("");
+    try {
+      const res = await fetch("/api/banks/resolve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          accountNumber: draft.bank.accountNumber,
+          bankCode: draft.bank.bankCode,
+        }),
+      });
+      const j = await res.json();
+      if (j?.ok) {
+        setBank({ accountName: j.accountName, verified: true });
+        setBankConfirmed(false);
+      } else {
+        setResolveError(
+          j?.error ?? "We could not verify that account. You can enter the account name yourself."
+        );
+      }
+    } catch {
+      setResolveError(
+        "Account verification is unavailable right now. You can enter the account name yourself."
+      );
+    } finally {
+      setResolving(false);
+    }
+  };
+
   // Opening/closing time pickers keep the composed openingHours string in sync.
   const setHours = (which: "openingTime" | "closingTime", v: string) =>
     setDraft((d) => {
@@ -246,6 +299,15 @@ function ApplyWizard() {
         return draft.services.length > 0 || draft.otherService.trim().length > 1;
       case 4:
         return true; // photos optional in demo
+      case 5: {
+        const bk = draft.bank;
+        return (
+          bk.bankName.trim().length > 1 &&
+          bk.accountNumber.replace(/\D/g, "").length === 10 &&
+          bk.accountName.trim().length > 1 &&
+          bankConfirmed
+        );
+      }
       default:
         return true;
     }
@@ -806,6 +868,149 @@ function ApplyWizard() {
               )}
 
               {step === 5 && (
+                <div className="space-y-4">
+                  <p className="text-sm text-gray-400">
+                    Where we pay your settlements. WashSMART pays partners
+                    twice a month by bank transfer, after washes are
+                    verified — never per wash. Use the account for this
+                    business.
+                  </p>
+                  <Field
+                    label="Bank"
+                    required
+                    error={
+                      touched && draft.bank.bankName.trim().length <= 1
+                        ? "Please choose your bank."
+                        : undefined
+                    }
+                  >
+                    {bankList.length > 0 ? (
+                      <select
+                        value={draft.bank.bankCode}
+                        onChange={(e) => {
+                          const b = bankList.find((x) => x.code === e.target.value);
+                          setBankIdentity({
+                            bankCode: e.target.value,
+                            bankName: b?.name ?? "",
+                          });
+                        }}
+                        className={inputClass(
+                          touched && draft.bank.bankName.trim().length <= 1
+                        )}
+                      >
+                        <option value="">Choose your bank…</option>
+                        {bankList.map((b) => (
+                          <option key={b.code} value={b.code}>
+                            {b.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        value={draft.bank.bankName}
+                        onChange={(e) =>
+                          setBankIdentity({ bankName: e.target.value, bankCode: "" })
+                        }
+                        placeholder="e.g. Moniepoint MFB"
+                        className={inputClass(
+                          touched && draft.bank.bankName.trim().length <= 1
+                        )}
+                      />
+                    )}
+                  </Field>
+                  <Field
+                    label="Account number"
+                    required
+                    error={
+                      touched &&
+                      draft.bank.accountNumber.replace(/\D/g, "").length !== 10
+                        ? "Enter the 10-digit account number."
+                        : undefined
+                    }
+                  >
+                    <input
+                      value={draft.bank.accountNumber}
+                      onChange={(e) =>
+                        setBankIdentity({
+                          accountNumber: e.target.value.replace(/\D/g, "").slice(0, 10),
+                        })
+                      }
+                      placeholder="10-digit account number"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      className={inputClass(
+                        touched &&
+                          draft.bank.accountNumber.replace(/\D/g, "").length !== 10
+                      )}
+                    />
+                  </Field>
+
+                  {draft.bank.bankCode &&
+                    draft.bank.accountNumber.length === 10 &&
+                    !draft.bank.verified && (
+                      <button
+                        type="button"
+                        onClick={resolveAccount}
+                        disabled={resolving}
+                        className="rounded-xl bg-[#20a957] px-6 py-3 font-bold text-white disabled:opacity-50"
+                      >
+                        {resolving ? "Verifying…" : "Verify account"}
+                      </button>
+                    )}
+
+                  {resolveError && (
+                    <p className="text-sm font-semibold text-red-400">{resolveError}</p>
+                  )}
+
+                  {draft.bank.verified && draft.bank.accountName && (
+                    <div className="rounded-2xl bg-[#20a957]/10 px-5 py-4">
+                      <p className="text-xs uppercase text-gray-400">Account name</p>
+                      <p className="mt-1 font-bold text-[#48d87c]">
+                        ✓ {draft.bank.accountName}
+                      </p>
+                      <p className="mt-1 text-xs text-gray-400">
+                        This is the name on the account at {draft.bank.bankName}.
+                      </p>
+                    </div>
+                  )}
+
+                  {!draft.bank.verified && resolveError && (
+                    <Field label="Account name" required>
+                      <input
+                        value={draft.bank.accountName}
+                        onChange={(e) =>
+                          setBank({ accountName: e.target.value, verified: false })
+                        }
+                        placeholder="Name on the account"
+                        autoComplete="off"
+                        className={inputClass(false)}
+                      />
+                    </Field>
+                  )}
+
+                  {draft.bank.accountName.trim().length > 1 && (
+                    <label className="flex cursor-pointer items-start gap-3 rounded-2xl bg-[#0a0f0c] px-5 py-4 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={bankConfirmed}
+                        onChange={(e) => setBankConfirmed(e.target.checked)}
+                        className="mt-0.5 h-5 w-5 shrink-0 accent-[#20a957]"
+                      />
+                      <span>
+                        I confirm this is the account where my WashSMART
+                        settlements should be paid.
+                        {touched && !bankConfirmed && (
+                          <span className="mt-1 block font-semibold text-red-400">
+                            Please confirm the account to continue.
+                          </span>
+                        )}
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
+
+              {step === 6 && (
                 <>
                   {submitError && (
                     <p className="mb-4 rounded-2xl bg-red-500/10 px-5 py-4 text-sm font-semibold text-red-300">
@@ -816,12 +1021,12 @@ function ApplyWizard() {
                     draft={draft}
                     submitting={submitting}
                     onSubmit={submit}
-                    onEdit={() => { setStep(4); window.scrollTo({ top: 0 }); }}
+                    onEdit={() => { setStep(5); window.scrollTo({ top: 0 }); }}
                   />
                 </>
               )}
 
-              {step < 5 && (
+              {step < 6 && (
                 <div className="mt-8 flex gap-3">
                   {step > 0 && (
                     <button
@@ -888,6 +1093,12 @@ function ReviewScreen({
     [
       "Photos",
       `${draft.photos.business.length + draft.photos.location.length} attached`,
+    ],
+    [
+      "Settlement bank",
+      draft.bank.bankName
+        ? `${draft.bank.bankName} · ${draft.bank.accountNumber} · ${draft.bank.accountName}${draft.bank.verified ? " (verified)" : ""}`
+        : "—",
     ],
   ];
   return (

@@ -360,6 +360,42 @@ export default function PartnerProfilePage() {
           {saved ? "Saved ✓" : "Save Changes"}
         </PrimaryButton>
       </Card>
+
+      <Card className="mt-6">
+        <h2 className="text-lg font-bold">Settlement bank</h2>
+        <p className="mt-1 text-sm text-gray-400">
+          The account your settlements are paid into, from your
+          application. To change it, contact WashSMART — bank changes
+          are verified before they take effect.
+        </p>
+        {partner.bankName && partner.bankName !== "—" ? (
+          <dl className="mt-4 space-y-2 text-sm">
+            <div className="flex justify-between gap-4">
+              <dt className="text-gray-400">Bank</dt>
+              <dd className="text-right font-semibold">{partner.bankName}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-gray-400">Account number</dt>
+              <dd className="text-right font-semibold">
+                ····{partner.bankLast4}
+              </dd>
+            </div>
+            {partner.bankAccountName && (
+              <div className="flex justify-between gap-4">
+                <dt className="text-gray-400">Account name</dt>
+                <dd className="text-right font-semibold">
+                  {partner.bankAccountName}
+                </dd>
+              </div>
+            )}
+          </dl>
+        ) : (
+          <p className="mt-4 text-sm font-semibold text-amber-300">
+            No settlement bank on file yet — contact WashSMART to add
+            one before your first settlement.
+          </p>
+        )}
+      </Card>
     </section>
   );
 }

@@ -175,7 +175,8 @@ export default function AdminPartnerDetailPage() {
               ["Area / LGA", `${p.area ?? "—"} / ${p.lga ?? "—"}`],
               ["Hours", p.hours ?? p.opening_hours ?? "—"],
               ["Payout rate", p.settlement_rate ? `${ngn(p.settlement_rate)}/wash` : "—"],
-              ["Bank", p.bank_name ? `${p.bank_name} ····${p.bank_account_last4 ?? ""}` : "—"],
+              ["Bank", p.bank_name ? `${p.bank_name} · ${p.bank_account_number ?? `····${p.bank_account_last4 ?? ""}`}` : "—"],
+              ["Account name", p.bank_account_name ?? "—"],
               ["Bays", p.bays ?? "—"],
               ["Daily capacity", p.daily_capacity ?? "—"],
             ].map(([k, v]) => (

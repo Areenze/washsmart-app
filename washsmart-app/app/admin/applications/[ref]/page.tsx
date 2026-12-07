@@ -239,6 +239,19 @@ export default function ApplicationDetailPage() {
             approving.
           </p>
         )}
+        <Section h="Settlement bank" />
+        <Rows
+          rows={[
+            ["Bank", app.bank.bankName || "—"],
+            ["Account number", app.bank.accountNumber || "—"],
+            [
+              "Account name",
+              app.bank.accountName
+                ? `${app.bank.accountName}${app.bank.verified ? " ✓ verified with Paystack" : " (typed in — not verified)"}`
+                : "—",
+            ],
+          ]}
+        />
         <Section h="Operations" />
         <Rows
           rows={[

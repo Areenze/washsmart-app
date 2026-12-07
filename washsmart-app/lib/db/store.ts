@@ -123,6 +123,8 @@ function mapPartner(r: any): Partner {
     settlementRate: r.settlement_rate ?? 2500,
     bankName: r.bank_name ?? "—",
     bankLast4: r.bank_account_last4 ?? "————",
+    bankAccountName: r.bank_account_name ?? undefined,
+    bankAccountNumber: r.bank_account_number ?? undefined,
     address: r.address,
     area: r.area,
     lga: r.lga,
@@ -182,6 +184,13 @@ function mapApplication(r: any): PartnerApplication {
     agentCode: r.agent_code ?? "",
     cacType: r.cac_type ?? "",
     cacNumber: r.cac_number ?? "",
+    bank: {
+      bankCode: r.bank_code ?? "",
+      bankName: r.bank_name ?? "",
+      accountNumber: r.bank_account_number ?? "",
+      accountName: r.bank_account_name ?? "",
+      verified: r.bank_verified ?? false,
+    },
     photos: {
       business: r.business_photos ?? [],
       location: r.location_photos ?? [],
@@ -630,7 +639,7 @@ export async function deleteWaitlistSignup(id: string): Promise<void> {
 }
 
 const PARTNER_COLS =
-  "id,name,owner_name,phone,whatsapp,email,partner_id,settlement_rate,bank_name,bank_account_last4,address,area,lga,state,gps,hours,services,bays,daily_capacity,years_operating,staff_count,rating,reviews,open_now,status,approved_at,created_at,photos";
+  "id,name,owner_name,phone,whatsapp,email,partner_id,settlement_rate,bank_name,bank_account_last4,bank_code,bank_account_number,bank_account_name,address,area,lga,state,gps,hours,services,bays,daily_capacity,years_operating,staff_count,rating,reviews,open_now,status,approved_at,created_at,photos";
 
 /* Public directory columns — the partner_directory view (migration_035,
  * phone removed by migration_041) exposes display fields only: no email,
@@ -867,6 +876,11 @@ export async function submitApplication(
       agent_code: input.agentCode.trim() || null,
       cac_type: input.cacType || null,
       cac_number: input.cacNumber.trim() || null,
+      bank_code: input.bank.bankCode || null,
+      bank_name: input.bank.bankName || null,
+      bank_account_number: input.bank.accountNumber || null,
+      bank_account_name: input.bank.accountName.trim() || null,
+      bank_verified: input.bank.verified,
       business_photos: input.photos.business,
       location_photos: input.photos.location,
     });
@@ -903,6 +917,13 @@ export async function submitApplication(
         agentCode: input.agentCode.trim() || "",
         cacType: input.cacType || "",
         cacNumber: input.cacNumber.trim() || "",
+        bank: {
+          bankCode: input.bank.bankCode,
+          bankName: input.bank.bankName,
+          accountNumber: input.bank.accountNumber,
+          accountName: input.bank.accountName,
+          verified: input.bank.verified,
+        },
         photos: {
           business: input.photos.business,
           location: input.photos.location,
@@ -956,6 +977,7 @@ export async function getApplication(
     agentCode: "",
     cacType: "",
     cacNumber: "",
+    bank: { bankCode: "", bankName: "", accountNumber: "", accountName: "", verified: false },
     photos: { business: [], location: [] },
   };
 }
