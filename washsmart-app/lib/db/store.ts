@@ -20,6 +20,7 @@
 import { getSupabase } from "./supabase";
 import { notifySoon } from "./notifications";
 import { normalizePhone } from "../phone";
+import { classifyVehicleLabel, type VehicleClass } from "../vehicle-class";
 import type {
   LedgerEntry,
   LocationRequest,
@@ -120,7 +121,9 @@ function mapPartner(r: any): Partner {
     whatsapp: r.whatsapp ?? undefined,
     email: r.email,
     partnerId: r.partner_id,
-    settlementRate: r.settlement_rate ?? 2500,
+    settlementRate: r.settlement_rate ?? 1750,
+    settlementRateSaloon: r.settlement_rate_saloon ?? 1750,
+    settlementRateSuv: r.settlement_rate_suv ?? 2000,
     bankName: r.bank_name ?? "—",
     bankLast4: r.bank_account_last4 ?? "————",
     bankAccountName: r.bank_account_name ?? undefined,
@@ -281,6 +284,7 @@ function mapWashTx(r: any): WashTransaction {
     payout: r.payout,
     scannedByName: r.scanned_by_name ?? null,
     scannedByStaffId: r.scanned_by_staff_id ?? null,
+    vehicleClass: r.vehicle_class ?? null,
   };
 }
 
@@ -639,7 +643,7 @@ export async function deleteWaitlistSignup(id: string): Promise<void> {
 }
 
 const PARTNER_COLS =
-  "id,name,owner_name,phone,whatsapp,email,partner_id,settlement_rate,bank_name,bank_account_last4,bank_code,bank_account_number,bank_account_name,address,area,lga,state,gps,hours,services,bays,daily_capacity,years_operating,staff_count,rating,reviews,open_now,status,approved_at,created_at,photos";
+  "id,name,owner_name,phone,whatsapp,email,partner_id,settlement_rate,settlement_rate_saloon,settlement_rate_suv,bank_name,bank_account_last4,bank_code,bank_account_number,bank_account_name,address,area,lga,state,gps,hours,services,bays,daily_capacity,years_operating,staff_count,rating,reviews,open_now,status,approved_at,created_at,photos";
 
 /* Public directory columns — the partner_directory view (migration_035,
  * phone removed by migration_041) exposes display fields only: no email,
@@ -1075,17 +1079,32 @@ export async function setProfileArea(area: string): Promise<void> {
 export async function getVehicles(): Promise<Vehicle[]> {
   const user = await currentUser();
   if (!user) return [];
-  const { data, error } = await getSupabase()
+  const sb = getSupabase();
+  // body_class lands with migration_047; until it runs, fall back to
+  // the legacy column set and classify from the label client-side.
+  let rows: any[] | null = null;
+  const full = await sb
     .from("vehicles")
-    .select("id,label,plate,color")
+    .select("id,label,plate,color,body_class")
     .eq("owner_id", user.id)
     .order("created_at");
-  if (error) throw error;
-  return (data ?? []).map((v: any) => ({
+  if (full.error) {
+    const legacy = await sb
+      .from("vehicles")
+      .select("id,label,plate,color")
+      .eq("owner_id", user.id)
+      .order("created_at");
+    if (legacy.error) throw legacy.error;
+    rows = legacy.data;
+  } else {
+    rows = full.data;
+  }
+  return (rows ?? []).map((v: any) => ({
     id: v.id,
     label: v.label,
     plate: v.plate ?? "",
     color: v.color ?? "",
+    bodyClass: (v.body_class as VehicleClass) ?? classifyVehicleLabel(v.label ?? ""),
   }));
 }
 
@@ -1152,7 +1171,12 @@ export async function saveVehicles(v: Vehicle[]): Promise<void> {
   for (const x of v.filter((x) => existingIds.has(x.id))) {
     const { error } = await sb
       .from("vehicles")
-      .update({ label: x.label, plate: x.plate || null, color: x.color || null })
+      .update({
+        label: x.label,
+        plate: x.plate || null,
+        color: x.color || null,
+        body_class: x.bodyClass ?? classifyVehicleLabel(x.label),
+      })
       .eq("id", x.id);
     if (error) throw error;
   }
@@ -1164,6 +1188,7 @@ export async function saveVehicles(v: Vehicle[]): Promise<void> {
         label: x.label,
         plate: x.plate || null,
         color: x.color || null,
+        body_class: x.bodyClass ?? classifyVehicleLabel(x.label),
       }))
     );
     if (error) {
@@ -1491,13 +1516,32 @@ export function tokenAgeMs(token: string): number | null {
   return p ? Date.now() - p.t : null;
 }
 
+/** A subscriber's registered vehicle, as returned by the inspect
+ * RPCs (migration_047) for the partner verify screen. */
+export interface SubscriberVehicle {
+  id: string;
+  label: string;
+  plate: string;
+  bodyClass: VehicleClass;
+}
+
+function parseInspectVehicles(raw: any): SubscriberVehicle[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((v: any) => ({
+    id: v.id,
+    label: v.label ?? "",
+    plate: v.plate ?? "",
+    bodyClass: (v.body_class as VehicleClass) ?? "saloon",
+  }));
+}
+
 /** Validate a token without redeeming it (verification checklist).
  *  Reads go through the inspect_wash_token RPC — token hashes are never
  *  directly readable (the hash IS the bearer credential). */
 export async function inspectToken(
   token: string
 ): Promise<
-  | { ok: true; subscription: Subscription }
+  | { ok: true; subscription: Subscription; vehicles: SubscriberVehicle[] }
   | { ok: false; failure: RedeemFailure }
 > {
   const hash = await sha256Hex(token.trim());
@@ -1538,17 +1582,20 @@ export async function inspectToken(
     email: "",
     subscriberName: r.subscriber_name ?? "",
   };
-  return { ok: true, subscription };
+  return { ok: true, subscription, vehicles: parseInspectVehicles(r.vehicles) };
 }
 
 /**
  * Redeem a wash: the server verifies the token, marks it used, decrements
  * the subscription, records the wash transaction and posts the partner's
- * ledger earning — atomically.
+ * ledger earning — atomically. vehicleId (migration_047) says which of
+ * the subscriber's registered cars was washed; its class sets the
+ * partner's payout rate. Omit it when the subscriber has one car.
  */
 export async function redeemWash(
   token: string,
-  partnerId: string
+  partnerId: string,
+  vehicleId?: string | null
 ): Promise<RedeemResult> {
   const hash = await sha256Hex(token.trim());
   const sb = getSupabase();
@@ -1556,6 +1603,7 @@ export async function redeemWash(
     p_token_hash: hash,
     p_partner_id: partnerId,
     p_type: "Standard Wash",
+    p_vehicle_id: vehicleId ?? null,
   });
   if (!error && (!data || data.length === 0)) {
     // Subscription lapsed: the RPC voided the pack (status='expired') and
@@ -1564,14 +1612,14 @@ export async function redeemWash(
   }
   if (error || !data || data.length === 0) {
     const msg = error?.message ?? "";
-    const reason: RedeemFailure = msg.includes("already used")
-      ? "already-used"
-      : msg.includes("expired")
-        ? "expired-token"
-        : msg.includes("no washes")
-          ? "no-washes-left"
-          : msg.includes("not authorized")
-            ? "bad-token"
+    const reason: RedeemFailure = msg.includes("select the vehicle")
+      ? "vehicle-required"
+      : msg.includes("already used")
+        ? "already-used"
+        : msg.includes("expired")
+          ? "expired-token"
+          : msg.includes("no washes")
+            ? "no-washes-left"
             : "bad-token";
     return { ok: false, reason };
   }
@@ -1588,7 +1636,7 @@ async function finishRedeem(
   const { data: tx } = await sb
     .from("wash_transactions")
     .select(
-      "id,subscription_id,subscriber_id,partner_id,type,payout,redeemed_at,scanned_by_name,scanned_by_staff_id,subscriber:profiles(name),partner:partners(name,area)"
+      "id,subscription_id,subscriber_id,partner_id,type,payout,redeemed_at,scanned_by_name,scanned_by_staff_id,vehicle_class,subscriber:profiles(name),partner:partners(name,area)"
     )
     .eq("id", row.wash_id)
     .maybeSingle();
@@ -1645,7 +1693,7 @@ async function finishRedeem(
 export async function inspectCode(
   code: string
 ): Promise<
-  | { ok: true; subscription: Subscription }
+  | { ok: true; subscription: Subscription; vehicles: SubscriberVehicle[] }
   | { ok: false; failure: RedeemFailure }
 > {
   const hash = await sha256Hex(code.trim());
@@ -1688,14 +1736,15 @@ export async function inspectCode(
     email: "",
     subscriberName: r.subscriber_name ?? "",
   };
-  return { ok: true, subscription };
+  return { ok: true, subscription, vehicles: parseInspectVehicles(r.vehicles) };
 }
 
 /** Redeem a wash by the subscriber's 6-digit code — same server-side
  *  effects as redeemWash (mark used, decrement, transaction, ledger). */
 export async function redeemWashByCode(
   code: string,
-  partnerId: string
+  partnerId: string,
+  vehicleId?: string | null
 ): Promise<RedeemResult> {
   const hash = await sha256Hex(code.trim());
   const sb = getSupabase();
@@ -1703,6 +1752,7 @@ export async function redeemWashByCode(
     p_code_hash: hash,
     p_partner_id: partnerId,
     p_type: "Standard Wash",
+    p_vehicle_id: vehicleId ?? null,
   });
   if (!error && (!data || data.length === 0)) {
     // Subscription lapsed: the RPC voided the pack and returned no rows.
@@ -1712,13 +1762,15 @@ export async function redeemWashByCode(
     const msg = error?.message ?? "";
     const reason: RedeemFailure = msg.includes("locked")
       ? "code-locked"
-      : msg.includes("already used")
-        ? "already-used"
-        : msg.includes("expired")
-          ? "expired-token"
-          : msg.includes("no washes")
-            ? "no-washes-left"
-            : "bad-code";
+      : msg.includes("select the vehicle")
+        ? "vehicle-required"
+        : msg.includes("already used")
+          ? "already-used"
+          : msg.includes("expired")
+            ? "expired-token"
+            : msg.includes("no washes")
+              ? "no-washes-left"
+              : "bad-code";
     return { ok: false, reason };
   }
   return finishRedeem(sb, data[0], partnerId);
@@ -1727,7 +1779,7 @@ export async function redeemWashByCode(
 /* ---------------- history & stats ---------------- */
 
 const TX_COLS =
-  "id,subscription_id,partner_id,type,payout,redeemed_at,scanned_by_name,scanned_by_staff_id,subscriber:profiles(name),partner:partners(name,area)";
+  "id,subscription_id,partner_id,type,payout,redeemed_at,scanned_by_name,scanned_by_staff_id,vehicle_class,subscriber:profiles(name),partner:partners(name,area)";
 
 /* -------- extras session at the partner door (migration_038) -------- */
 
@@ -1924,13 +1976,15 @@ export async function getPendingSettlement(
   partnerId: string
 ): Promise<PendingSettlement> {
   const partner = await getPartner(partnerId);
-  const rate = partner?.settlementRate || 2500;
+  const rate = partner?.settlementRateSaloon || 1750;
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const txs = (await listPartnerTransactions(partnerId)).filter(
     (t) => new Date(t.at) >= monthStart
   );
-  const gross = txs.length * rate;
+  // Class rates (migration_047): each wash carries its own snapshotted
+  // payout — gross is the sum, never count × a flat rate.
+  const gross = txs.reduce((s, t) => s + (t.payout ?? 0), 0);
   const washsmartFee = Math.round(gross * SETTLEMENT_FEE_RATE);
   const periodEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0);
   const settlementDate = new Date(now.getFullYear(), now.getMonth() + 1, 5);

@@ -25,15 +25,17 @@ function mapN(r: any): Notification {
   };
 }
 
+export type Audience = "subscriber" | "partner" | "admin";
+
 /** Queue a notification for any user (uses the SECURITY DEFINER RPC).
- * audience routes it: 'subscriber' (default) or 'partner'. */
+ * audience routes it: 'subscriber' (default), 'partner' or 'admin'. */
 export async function notify(
   userId: string,
   kind: string,
   title: string,
   body = "",
   link: string | null = null,
-  audience: "subscriber" | "partner" = "subscriber"
+  audience: Audience = "subscriber"
 ): Promise<void> {
   const { error } = await getSupabase().rpc("notify_user", {
     p_user_id: userId,
@@ -53,15 +55,40 @@ export function notifySoon(
   title: string,
   body = "",
   link: string | null = null,
-  audience: "subscriber" | "partner" = "subscriber"
+  audience: Audience = "subscriber"
 ): void {
   notify(userId, kind, title, body, link, audience).catch(() => {});
+}
+
+/** Fan a notification out to every admin account (migration_046 RPC —
+ * notify_user is relationship-gated, so reporters can't reach admins
+ * through it). Kinds are whitelisted in the RPC: ticket alerts only.
+ * Fire-and-forget — never throws, safe from any context. Until the
+ * migration runs, the RPC is missing and this silently no-ops. */
+export function notifyAdminsSoon(
+  kind: string,
+  title: string,
+  body = "",
+  link: string | null = null
+): void {
+  (async () => {
+    try {
+      await getSupabase().rpc("notify_admins", {
+        p_kind: kind,
+        p_title: title,
+        p_body: body,
+        p_link: link,
+      });
+    } catch {
+      /* best-effort — admin alerts must never break ticket flows */
+    }
+  })();
 }
 
 export async function listNotifications(
   userId: string,
   limit = 30,
-  audience: "subscriber" | "partner" = "subscriber"
+  audience: Audience = "subscriber"
 ): Promise<Notification[]> {
   const { data, error } = await getSupabase()
     .from("notifications")
@@ -76,7 +103,7 @@ export async function listNotifications(
 
 export async function unreadCount(
   userId: string,
-  audience: "subscriber" | "partner" = "subscriber"
+  audience: Audience = "subscriber"
 ): Promise<number> {
   const { count, error } = await getSupabase()
     .from("notifications")
@@ -102,7 +129,7 @@ export function signalNotificationsChanged(): void {
 
 export async function markAllRead(
   userId: string,
-  audience: "subscriber" | "partner" = "subscriber"
+  audience: Audience = "subscriber"
 ): Promise<void> {
   const { error } = await getSupabase()
     .from("notifications")

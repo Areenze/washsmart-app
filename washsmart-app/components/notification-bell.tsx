@@ -1,7 +1,7 @@
 "use client";
 
 /* Bell icon with unread count → notifications page.
- * audience='subscriber' (default) or 'partner'. */
+ * audience='subscriber' (default), 'partner' or 'admin'. */
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -10,13 +10,14 @@ import { currentUserId } from "@/lib/db/store";
 import {
   NOTIFICATIONS_CHANGED,
   unreadCount,
+  type Audience,
 } from "@/lib/db/notifications";
 
 export default function NotificationBell({
   audience = "subscriber",
   href = "/app/notifications",
 }: {
-  audience?: "subscriber" | "partner";
+  audience?: Audience;
   href?: string;
 }) {
   const [count, setCount] = useState(0);

@@ -146,7 +146,7 @@ export default function EarningsPage() {
             value={String(pending.washes)}
           />
           <BreakdownRow
-            label={`Gross earnings (${pending.washes} × ${fmtNaira(pending.rate)})`}
+            label={`Gross earnings (${pending.washes} verified washes)`}
             value={fmtNaira(pending.gross)}
           />
           <BreakdownRow

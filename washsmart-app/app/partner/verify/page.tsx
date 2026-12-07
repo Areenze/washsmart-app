@@ -20,9 +20,11 @@ import {
   redeemWashByCode,
   staffMyWashesToday,
   type PartnerStats,
+  type SubscriberVehicle,
   type WashExtrasStatus,
   partnerStats,
 } from "@/lib/db/store";
+import { VEHICLE_CLASS_LABEL } from "@/lib/vehicle-class";
 import { notifySoon } from "@/lib/db/notifications";
 import type { RedeemFailure, Subscription, WashTransaction } from "@/lib/db/types";
 
@@ -35,6 +37,7 @@ const FAILURE_COPY: Record<RedeemFailure, string> = {
   "already-used": "This was already used. Ask the subscriber to refresh and show a fresh one.",
   "bad-code": "That code isn't a valid WashSMART code. Check the digits on the subscriber's screen and try again.",
   "code-locked": "Too many wrong codes were entered, so manual code entry is paused for 15 minutes. QR scanning still works.",
+  "vehicle-required": "Select the car being washed first — the payout rate depends on it.",
 };
 
 type Phase = "checking" | "checklist" | "approving" | "approved" | "rejected";
@@ -68,6 +71,10 @@ function VerifyInner() {
   const [extras, setExtras] = useState<WashExtrasStatus | null>(null);
   const [includeExtras, setIncludeExtras] = useState(false);
   const [extrasNote, setExtrasNote] = useState<string | null>(null);
+  // Vehicle-class settlement (migration_047): which of the
+  // subscriber's registered cars is in the bay sets the payout rate.
+  const [vehicles, setVehicles] = useState<SubscriberVehicle[]>([]);
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -85,6 +92,11 @@ function VerifyInner() {
       if (cancelled) return;
       if (check.ok) {
         setSubscription(check.subscription);
+        setVehicles(check.vehicles);
+        // One registered car needs no choice; several must be picked.
+        setSelectedVehicleId(
+          check.vehicles.length === 1 ? check.vehicles[0].id : null
+        );
         // Best-effort: does this subscriber have a Premium Plus extras
         // session available? Null (e.g. before migration_038) just
         // hides the option.
@@ -113,8 +125,8 @@ function VerifyInner() {
     setPhase("approving");
     window.setTimeout(async () => {
       const res = token
-        ? await redeemWash(token, partner.id)
-        : await redeemWashByCode(code, partner.id);
+        ? await redeemWash(token, partner.id, selectedVehicleId)
+        : await redeemWashByCode(code, partner.id, selectedVehicleId);
       if (res.ok) {
         let finalTx = res.transaction;
         if (includeExtras && extras?.extrasAvailable) {
@@ -230,6 +242,59 @@ function VerifyInner() {
             </div>
           </div>
 
+          {vehicles.length > 0 && (
+            <div className="mt-6">
+              <p className="text-sm font-bold">
+                {vehicles.length > 1
+                  ? "Which car is being washed?"
+                  : "Car being washed"}
+              </p>
+              <div className="mt-2 space-y-2">
+                {vehicles.map((v) => {
+                  const selected = selectedVehicleId === v.id;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      disabled={vehicles.length === 1}
+                      onClick={() => setSelectedVehicleId(v.id)}
+                      className={`flex w-full items-center justify-between gap-3 rounded-2xl border p-4 text-left transition-colors ${
+                        selected
+                          ? "border-[#2ed06a] bg-[#2ed06a]/10"
+                          : "border-white/10 bg-[#0a0a0a]"
+                      }`}
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-bold">
+                          {v.label}
+                          {v.plate ? ` · ${v.plate}` : ""}
+                        </span>
+                        <span className="mt-0.5 block text-xs text-gray-400">
+                          {VEHICLE_CLASS_LABEL[v.bodyClass]}
+                        </span>
+                      </span>
+                      <span
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${
+                          selected
+                            ? "border-[#2ed06a] bg-[#2ed06a] text-[#0a0a0a]"
+                            : "border-white/25 text-transparent"
+                        }`}
+                      >
+                        ✓
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {vehicles.length > 1 && !selectedVehicleId && (
+                <p className="mt-2 text-xs text-gray-400">
+                  Tap the car in the bay — your payout rate follows its
+                  class.
+                </p>
+              )}
+            </div>
+          )}
+
           {extras?.extrasAvailable && (
             <button
               onClick={() => setIncludeExtras((v) => !v)}
@@ -276,7 +341,8 @@ function VerifyInner() {
             </Link>
             <button
               onClick={approve}
-              className="flex-1 rounded-full bg-[#ffffff] py-3 transition-all duration-200 hover:bg-[#d9d9d9] font-bold text-[#0a0a0a]"
+              disabled={vehicles.length > 1 && !selectedVehicleId}
+              className="flex-1 rounded-full bg-[#ffffff] py-3 transition-all duration-200 hover:bg-[#d9d9d9] font-bold text-[#0a0a0a] disabled:cursor-not-allowed disabled:opacity-40"
             >
               Approve Wash
             </button>
@@ -306,6 +372,14 @@ function VerifyInner() {
               : (subscription?.subscriberName ?? tx.subscriberName)}{" "}
             · {tx.type}
           </p>
+          {tx.vehicleClass && (
+            <p className="mt-1 text-sm text-white/60">
+              {tx.vehicleClass === "suv" ? "SUV" : "Saloon"} wash
+              {tx.payout > 0
+                ? ` · ₦${tx.payout.toLocaleString("en-NG")} earned`
+                : ""}
+            </p>
+          )}
           {extrasNote && (
             <p className="mx-auto mt-3 max-w-sm text-sm text-[#65e28e]">
               {extrasNote}

@@ -119,8 +119,11 @@ create table if not exists partners (
   -- Production uses Supabase Auth; never store plain-text passwords.
   partner_id      text not null unique,  -- e.g. 'WS-2026-0001'
   password_hash   text,                  -- null until the partner sets it
-  -- commercial terms: agreed ₦ payout per verified wash
-  settlement_rate integer not null default 2500,
+  -- commercial terms: ₦ payout per verified wash, by vehicle class
+  -- (migration_047; settlement_rate is the legacy flat column)
+  settlement_rate integer not null default 1750,
+  settlement_rate_saloon integer not null default 1750,
+  settlement_rate_suv    integer not null default 2000,
   bank_name       text,
   bank_account_last4 text,
   address         text not null,
@@ -168,6 +171,8 @@ create table if not exists vehicles (
   label       text not null,             -- e.g. "Toyota Camry"
   plate       text,
   color       text,
+  body_class  text not null default 'saloon'
+              check (body_class in ('saloon', 'suv')), -- migration_047
   created_at  timestamptz not null default now()
 );
 create index if not exists idx_vehicles_owner on vehicles (owner_id);
@@ -198,7 +203,9 @@ create table if not exists wash_transactions (
   token_hash      text not null unique,  -- sha256 of the redeemed QR token
   type            text not null,         -- e.g. "Standard Wash"
   extras          boolean not null default false, -- Premium Plus extras session (migration_038)
-  payout          integer not null,      -- partner payout estimate (₦)
+  payout          integer not null,      -- partner payout (₦), snapshotted at the class rate (migration_047)
+  vehicle_id      uuid references vehicles (id) on delete set null, -- migration_047
+  vehicle_class   text,                  -- 'saloon' | 'suv' snapshot (migration_047)
   redeemed_at     timestamptz not null default now()
 );
 create index if not exists idx_wash_partner on wash_transactions (partner_id);

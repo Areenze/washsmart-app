@@ -8,6 +8,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Brand, Logo } from "@/components/ui";
+import NotificationBell from "@/components/notification-bell";
 import { getProfile, isAdmin, signOut } from "@/lib/db/store";
 import { getSupabase } from "@/lib/db/supabase";
 import { adminDashboardStats } from "@/lib/db/admin";
@@ -203,6 +204,15 @@ export default function AdminShell({ children }: { children: ReactNode }) {
           ))}
         </div>
         <div className="border-t border-white/5 pt-3">
+          <div className="flex items-center gap-2 px-2 pb-1">
+            <NotificationBell audience="admin" href="/admin/notifications" />
+            <Link
+              href="/admin/notifications"
+              className="text-sm font-semibold text-gray-400 transition-colors hover:text-white"
+            >
+              Notifications
+            </Link>
+          </div>
           <p className="truncate px-4 text-xs text-gray-500">{email}</p>
           <button
             onClick={logout}
@@ -222,12 +232,15 @@ export default function AdminShell({ children }: { children: ReactNode }) {
               <Logo />
               <Brand />
             </Link>
-            <button
-              onClick={logout}
-              className="text-xs font-bold text-gray-400"
-            >
-              Log out
-            </button>
+            <div className="flex items-center gap-3">
+              <NotificationBell audience="admin" href="/admin/notifications" />
+              <button
+                onClick={logout}
+                className="text-xs font-bold text-gray-400"
+              >
+                Log out
+              </button>
+            </div>
           </div>
           <nav className="flex gap-1 overflow-x-auto px-3 pb-3">
             {NAV.map((item) => {

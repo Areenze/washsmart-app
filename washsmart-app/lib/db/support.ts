@@ -2,7 +2,7 @@
 
 import { getSupabase } from "./supabase";
 import { logAdminAction } from "./admin";
-import { notifySoon } from "./notifications";
+import { notifyAdminsSoon, notifySoon } from "./notifications";
 
 /** Subscriber concerns — shown on the subscriber report form. */
 export const SUBSCRIBER_TICKET_CATEGORIES: { key: string; label: string }[] = [
@@ -128,7 +128,29 @@ export async function createTicket(input: {
     .select(TICKET_SELECT)
     .single();
   if (error) throw error;
-  return mapTicket(data);
+  const ticket = mapTicket(data);
+  // Alert every admin (migration_046) — until now a new ticket only
+  // surfaced when an admin happened to open the Support queue. The
+  // reporter label is the partner's business name when the reporter
+  // owns a partner account (ticket.partnerName is NOT used: on
+  // subscriber tickets it names the partner being reported, not the
+  // reporter).
+  const { data: reporterPartner } = await getSupabase()
+    .from("partners")
+    .select("name")
+    .eq("user_id", input.subscriberId)
+    .maybeSingle();
+  const reporter =
+    (reporterPartner as any)?.name ?? ticket.subscriberName ?? "A user";
+  notifyAdminsSoon(
+    "ticket_new",
+    ticket.priority === "high"
+      ? "New support ticket — high priority"
+      : "New support ticket",
+    `${reporter} · ${categoryLabel(ticket.category)} — “${ticket.subject}”`,
+    `/admin/support/${ticket.id}`
+  );
+  return ticket;
 }
 
 export async function listMyTickets(subscriberId: string): Promise<Ticket[]> {
@@ -185,8 +207,8 @@ export async function listTicketMessages(
  * Add a message to a ticket's thread. RLS decides who may write: the
  * ticket's reporter (author_role 'reporter') or an admin ('admin').
  * An admin reply notifies the reporter (in-app) and is audit-logged;
- * a reporter reply just lands in the thread — the ticket's
- * updated_at bump makes it visible in the admin queue.
+ * a reporter reply notifies every admin (migration_046) so the
+ * thread never moves silently.
  */
 export async function addTicketMessage(input: {
   ticketId: string;
@@ -249,6 +271,32 @@ export async function addTicketMessage(input: {
         );
       }
     }
+  } else {
+    // Reporter replied — alert every admin (migration_046).
+    const { data: t } = await db
+      .from("tickets")
+      .select("subject")
+      .eq("id", input.ticketId)
+      .maybeSingle();
+    const { data: reporterPartner } = await db
+      .from("partners")
+      .select("name")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    const { data: profile } = await db
+      .from("profiles")
+      .select("name")
+      .eq("id", user.id)
+      .maybeSingle();
+    const reporter =
+      (reporterPartner as any)?.name ?? (profile as any)?.name ?? "A user";
+    const excerpt = body.length > 140 ? `${body.slice(0, 140)}…` : body;
+    notifyAdminsSoon(
+      "ticket_reply",
+      "New reply on a support ticket",
+      `${reporter} on “${(t as any)?.subject ?? "a ticket"}” — ${excerpt}`,
+      `/admin/support/${input.ticketId}`
+    );
   }
 }
 

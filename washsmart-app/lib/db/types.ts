@@ -17,8 +17,13 @@ export interface Partner {
   partnerId: string;
   /** @deprecated demo-era field. Production uses Supabase Auth; never populated from the DB. */
   password?: string;
-  /** Agreed ₦ payout per verified wash (commercial contract rate) */
+  /** Legacy flat payout — superseded by the class rates below
+   * (migration_047); kept for older settlement records. */
   settlementRate: number;
+  /** ₦ payout per verified saloon wash (migration_047). */
+  settlementRateSaloon: number;
+  /** ₦ payout per verified SUV wash (migration_047). */
+  settlementRateSuv: number;
   bankName: string;
   /** last 4 digits of the settlement account, for display */
   bankLast4: string;
@@ -175,6 +180,9 @@ export interface Vehicle {
   label: string; // e.g. "Toyota Camry"
   plate: string;
   color: string;
+  /** Settlement class (migration_047): auto-classified from the
+   * label, correctable by the subscriber. */
+  bodyClass: "saloon" | "suv";
 }
 
 export interface Subscription {
@@ -210,6 +218,9 @@ export interface WashTransaction {
    * attendant may later be renamed or removed. */
   scannedByName?: string | null;
   scannedByStaffId?: string | null;
+  /** Vehicle class snapshotted at redemption (migration_047);
+   * null on washes recorded before it. */
+  vehicleClass?: string | null;
 }
 
 export interface Payment {
@@ -315,7 +326,8 @@ export type RedeemFailure =
   | "no-washes-left"
   | "already-used"
   | "bad-code"
-  | "code-locked";
+  | "code-locked"
+  | "vehicle-required";
 
 export interface LocationRequest {
   id: string;

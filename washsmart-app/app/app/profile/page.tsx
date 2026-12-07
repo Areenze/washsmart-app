@@ -24,6 +24,11 @@ import {
 import { getSupabase } from "@/lib/db/supabase";
 import { normalizePhone, isValidPhone, PHONE_ERROR } from "@/lib/phone";
 import type { Profile, Subscription, Vehicle } from "@/lib/db/types";
+import {
+  classifyVehicleLabel,
+  VEHICLE_CLASS_LABEL,
+  type VehicleClass,
+} from "@/lib/vehicle-class";
 
 export default function ProfilePage() {
   const [profile, setProfile] = useState<Profile>({ name: "", email: "", phone: "" });
@@ -31,6 +36,8 @@ export default function ProfilePage() {
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [saved, setSaved] = useState(false);
   const [newVehicle, setNewVehicle] = useState({ label: "", plate: "", color: "" });
+  // null = use the auto-detected class for the typed label.
+  const [newVehicleClass, setNewVehicleClass] = useState<VehicleClass | null>(null);
   const [touched, setTouched] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
   const [originalPhone, setOriginalPhone] = useState("");
@@ -114,6 +121,7 @@ export default function ProfilePage() {
       label: newVehicle.label.trim(),
       plate: newVehicle.plate.trim().toUpperCase(),
       color: newVehicle.color.trim(),
+      bodyClass: newVehicleClass ?? classifyVehicleLabel(newVehicle.label),
     };
     const next = [...vehicles, v];
     setVehicleError(null);
@@ -121,9 +129,23 @@ export default function ProfilePage() {
       await saveVehicles(next);
       setVehicles(next);
       setNewVehicle({ label: "", plate: "", color: "" });
+      setNewVehicleClass(null);
     } catch (e) {
       setVehicleError(
         e instanceof Error ? e.message : "Could not save that vehicle."
+      );
+    }
+  };
+
+  const setVehicleClass = async (id: string, bodyClass: VehicleClass) => {
+    const next = vehicles.map((v) => (v.id === id ? { ...v, bodyClass } : v));
+    setVehicleError(null);
+    try {
+      await saveVehicles(next);
+      setVehicles(next);
+    } catch (e) {
+      setVehicleError(
+        e instanceof Error ? e.message : "Could not update that vehicle."
       );
     }
   };
@@ -283,6 +305,22 @@ export default function ProfilePage() {
                     <p className="text-xs text-gray-400">
                       {[v.plate, v.color].filter(Boolean).join(" · ") || "—"}
                     </p>
+                    <div className="mt-1.5 flex gap-1.5">
+                      {(["saloon", "suv"] as VehicleClass[]).map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => setVehicleClass(v.id, c)}
+                          className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                            v.bodyClass === c
+                              ? "bg-[#20a957] text-white"
+                              : "bg-white/10 text-gray-400"
+                          }`}
+                        >
+                          {c === "saloon" ? "Saloon" : "SUV"}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
                 <button
@@ -314,6 +352,31 @@ export default function ProfilePage() {
             placeholder="Color"
             className={inputClass(false)}
           />
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold text-gray-400">Category:</span>
+          {(["saloon", "suv"] as VehicleClass[]).map((c) => {
+            const active =
+              (newVehicleClass ?? classifyVehicleLabel(newVehicle.label)) ===
+              c;
+            return (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setNewVehicleClass(c)}
+                className={`rounded-full px-3 py-1.5 text-xs font-bold ${
+                  active
+                    ? "bg-[#20a957] text-white"
+                    : "bg-white/10 text-gray-400"
+                }`}
+              >
+                {VEHICLE_CLASS_LABEL[c]}
+              </button>
+            );
+          })}
+          <span className="text-xs text-gray-500">
+            Auto-detected from the car — tap to correct it.
+          </span>
         </div>
         <button
           onClick={addVehicle}

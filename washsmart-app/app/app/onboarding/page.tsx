@@ -16,10 +16,26 @@ import {
   setProfileArea,
 } from "@/lib/db/store";
 import type { Vehicle } from "@/lib/db/types";
+import {
+  classifyVehicleLabel,
+  VEHICLE_CLASS_LABEL,
+  type VehicleClass,
+} from "@/lib/vehicle-class";
 
-type Draft = { label: string; plate: string; color: string };
+type Draft = {
+  label: string;
+  plate: string;
+  color: string;
+  // null = auto-detect from the label.
+  bodyClass: VehicleClass | null;
+};
 
-const emptyDraft = (): Draft => ({ label: "", plate: "", color: "" });
+const emptyDraft = (): Draft => ({
+  label: "",
+  plate: "",
+  color: "",
+  bodyClass: null,
+});
 
 export default function OnboardingPage() {
   return (
@@ -61,7 +77,12 @@ function OnboardingInner() {
       const vs = await getVehicles().catch(() => []);
       if (vs.length > 0) {
         setDrafts(
-          vs.map((v) => ({ label: v.label, plate: v.plate, color: v.color }))
+          vs.map((v) => ({
+            label: v.label,
+            plate: v.plate,
+            color: v.color,
+            bodyClass: v.bodyClass,
+          }))
         );
       }
       if (p.area) setArea(p.area);
@@ -90,6 +111,7 @@ function OnboardingInner() {
         label: d.label.trim(),
         plate: d.plate.trim().toUpperCase(),
         color: d.color.trim(),
+        bodyClass: d.bodyClass ?? classifyVehicleLabel(d.label),
       }));
       await saveVehicles(vehicles);
       await setProfileArea(area.trim());
@@ -192,6 +214,35 @@ function OnboardingInner() {
                     className={inputClass(false)}
                   />
                 </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-semibold">
+                  Category
+                </label>
+                <div className="flex gap-2">
+                  {(["saloon", "suv"] as VehicleClass[]).map((c) => {
+                    const active =
+                      (d.bodyClass ?? classifyVehicleLabel(d.label)) === c;
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setDraft(i, { bodyClass: c })}
+                        className={`flex-1 rounded-full py-2 text-sm font-bold ${
+                          active
+                            ? "bg-[#20a957] text-white"
+                            : "bg-white/10 text-gray-400"
+                        }`}
+                      >
+                        {VEHICLE_CLASS_LABEL[c]}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1 text-xs text-gray-500">
+                  Auto-detected from the make &amp; model — tap to correct
+                  it.
+                </p>
               </div>
             </div>
           </div>
