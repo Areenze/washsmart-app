@@ -121,8 +121,8 @@ function mapPartner(r: any): Partner {
     whatsapp: r.whatsapp ?? undefined,
     email: r.email,
     partnerId: r.partner_id,
-    settlementRate: r.settlement_rate ?? 1750,
-    settlementRateSaloon: r.settlement_rate_saloon ?? 1750,
+    settlementRate: r.settlement_rate ?? 1700,
+    settlementRateSaloon: r.settlement_rate_saloon ?? 1700,
     settlementRateSuv: r.settlement_rate_suv ?? 2000,
     bankName: r.bank_name ?? "—",
     bankLast4: r.bank_account_last4 ?? "————",
@@ -1976,7 +1976,7 @@ export async function getPendingSettlement(
   partnerId: string
 ): Promise<PendingSettlement> {
   const partner = await getPartner(partnerId);
-  const rate = partner?.settlementRateSaloon || 1750;
+  const rate = partner?.settlementRateSaloon || 1700;
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const txs = (await listPartnerTransactions(partnerId)).filter(

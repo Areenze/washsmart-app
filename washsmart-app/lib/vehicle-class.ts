@@ -1,5 +1,5 @@
 /* Vehicle body class — drives the partner settlement rate
- * (migration_047): 'saloon' ₦1,750/wash, 'suv' ₦2,000/wash.
+ * (migration_047): 'saloon' ₦1,700/wash, 'suv' ₦2,000/wash.
  * Auto-classified from the registered make/model label; the
  * subscriber can correct it on their profile. The SQL backfill in
  * migration_047 uses the same model list. */

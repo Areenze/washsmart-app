@@ -121,8 +121,8 @@ create table if not exists partners (
   password_hash   text,                  -- null until the partner sets it
   -- commercial terms: ₦ payout per verified wash, by vehicle class
   -- (migration_047; settlement_rate is the legacy flat column)
-  settlement_rate integer not null default 1750,
-  settlement_rate_saloon integer not null default 1750,
+  settlement_rate integer not null default 1700,
+  settlement_rate_saloon integer not null default 1700,
   settlement_rate_suv    integer not null default 2000,
   bank_name       text,
   bank_account_last4 text,

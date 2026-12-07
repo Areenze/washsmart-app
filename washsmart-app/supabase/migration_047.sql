@@ -1,12 +1,12 @@
 -- ============ migration_047: vehicle-class settlement rates ==========
 -- Decision (Mm, 2026-12-07): the flat ₦2,500 settlement default is
--- replaced by vehicle-class rates — saloon ₦1,750/wash, SUV ₦2,000/wash.
+-- replaced by vehicle-class rates — saloon ₦1,700/wash, SUV ₦2,000/wash.
 -- Subscribers still pay one flat price and spend one credit either way;
 -- only the partner payout differs, by the class of the car washed.
 --
 -- Pieces:
 --  1. partners gains settlement_rate_saloon / settlement_rate_suv
---     (defaults 1750 / 2000). Existing partners are moved onto them;
+--     (defaults 1700 / 2000). Existing partners are moved onto them;
 --     the legacy settlement_rate column is set to the saloon rate and
 --     frozen alongside the new columns. Approvals write the new rates.
 --  2. vehicles gains body_class ('saloon' | 'suv'), auto-classified
@@ -27,13 +27,13 @@
 
 -- ---------- 1. partner rate columns ----------
 alter table public.partners
-  add column if not exists settlement_rate_saloon integer not null default 1750,
+  add column if not exists settlement_rate_saloon integer not null default 1700,
   add column if not exists settlement_rate_suv    integer not null default 2000;
 
 update public.partners
-   set settlement_rate_saloon = 1750,
+   set settlement_rate_saloon = 1700,
        settlement_rate_suv    = 2000,
-       settlement_rate        = 1750;
+       settlement_rate        = 1700;
 
 -- ---------- 2. vehicle body class ----------
 alter table public.vehicles
@@ -140,7 +140,7 @@ begin
   values
         (v_pid, v_app.ref, v_app.car_wash_name, v_app.owner_name, v_app.phone,
          v_app.whatsapp, v_app.email,
-         v_pid, 1750, 1750, 2000,
+         v_pid, 1700, 1700, 2000,
          v_app.address, v_app.area, v_app.lga, v_app.state, v_app.gps,
          v_app.opening_hours, v_app.services,
          coalesce(v_app.wash_bays, 1), v_app.daily_capacity,
