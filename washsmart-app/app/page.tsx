@@ -726,7 +726,7 @@ export default function EntryPage() {
               rel="noopener noreferrer"
               className="mt-8 inline-block rounded-full bg-[#20a957] px-8 py-4 text-lg font-semibold text-white shadow-lg shadow-[#20a957]/25 transition-all duration-200 hover:bg-[#1a8a47] active:scale-[0.98]"
             >
-              Become a Partner — Get Prepaid Customers &rarr;
+              Become a Partner — Get Prepaid Customers and Start Earning &rarr;
             </Link>
           </Reveal>
         </div>
