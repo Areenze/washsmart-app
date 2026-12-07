@@ -30,11 +30,29 @@ export const PARTNER_TICKET_CATEGORIES: { key: string; label: string }[] = [
   { key: "other", label: "Other" },
 ];
 
-/** Union of both lists — categoryLabel resolves any stored key. */
+/** Field-agent problems — shown on the agent ticket form. An agent's
+ *  world is recruiting partners and getting paid commission. */
+export const AGENT_TICKET_CATEGORIES: { key: string; label: string }[] = [
+  { key: "login_access", label: "Can't sign in / account access" },
+  { key: "referral_missing", label: "A partner I recruited isn't showing" },
+  { key: "application_question", label: "Question about a partner's application" },
+  { key: "commission_payout", label: "Commission or payout question" },
+  { key: "partner_escalation", label: "Help for a partner I recruited" },
+  { key: "profile_update", label: "Update my phone, email or details" },
+  { key: "app_problem", label: "App not working" },
+  { key: "other", label: "Other" },
+];
+
+/** Union of all three lists — categoryLabel resolves any stored key. */
 export const TICKET_CATEGORIES: { key: string; label: string }[] = [
   ...SUBSCRIBER_TICKET_CATEGORIES,
   ...PARTNER_TICKET_CATEGORIES.filter(
     (p) => !SUBSCRIBER_TICKET_CATEGORIES.some((s) => s.key === p.key)
+  ),
+  ...AGENT_TICKET_CATEGORIES.filter(
+    (a) =>
+      !SUBSCRIBER_TICKET_CATEGORIES.some((s) => s.key === a.key) &&
+      !PARTNER_TICKET_CATEGORIES.some((p) => p.key === a.key)
   ),
 ];
 
@@ -84,6 +102,54 @@ function mapTicket(r: any): Ticket {
 
 const TICKET_SELECT = "*,subscriber:profiles(name),partner:partners(name)";
 
+type Db = ReturnType<typeof getSupabase>;
+
+/** Display label for a ticket's reporter in admin alerts: the
+ *  partner's business name, an agent's "AGT-003 · Name", else the
+ *  profile name. (ticket.partnerName is NOT this: on subscriber
+ *  tickets it names the partner being reported.) */
+async function reporterLabel(
+  db: Db,
+  userId: string,
+  fallback: string
+): Promise<string> {
+  const { data: p } = await db
+    .from("partners")
+    .select("name")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if ((p as any)?.name) return (p as any).name;
+  const { data: a } = await db
+    .from("agents")
+    .select("code,name")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if ((a as any)?.code) return `${(a as any).code} · ${(a as any).name}`;
+  return fallback;
+}
+
+/** Where a reporter reads their tickets — partner door, agent door,
+ *  or the subscriber app — and the notification audience to match. */
+async function reporterDoor(
+  db: Db,
+  userId: string,
+  ticketId: string
+): Promise<{ link: string; audience?: "partner" }> {
+  const { data: p } = await db
+    .from("partners")
+    .select("id")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (p) return { link: `/partner/support/${ticketId}`, audience: "partner" };
+  const { data: a } = await db
+    .from("agents")
+    .select("id")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (a) return { link: `/agent/support/${ticketId}` };
+  return { link: `/app/support/${ticketId}` };
+}
+
 export async function createTicket(input: {
   subscriberId: string;
   partnerId?: string | null;
@@ -95,7 +161,8 @@ export async function createTicket(input: {
   let priority =
     input.category === "payment_issue" ||
     input.category === "refund_request" ||
-    input.category === "settlement_not_received"
+    input.category === "settlement_not_received" ||
+    input.category === "login_access"
       ? "high"
       : "normal";
   // Priority-support perk (migration_037): Standard and Premium
@@ -130,18 +197,12 @@ export async function createTicket(input: {
   if (error) throw error;
   const ticket = mapTicket(data);
   // Alert every admin (migration_046) — until now a new ticket only
-  // surfaced when an admin happened to open the Support queue. The
-  // reporter label is the partner's business name when the reporter
-  // owns a partner account (ticket.partnerName is NOT used: on
-  // subscriber tickets it names the partner being reported, not the
-  // reporter).
-  const { data: reporterPartner } = await getSupabase()
-    .from("partners")
-    .select("name")
-    .eq("user_id", input.subscriberId)
-    .maybeSingle();
-  const reporter =
-    (reporterPartner as any)?.name ?? ticket.subscriberName ?? "A user";
+  // surfaced when an admin happened to open the Support queue.
+  const reporter = await reporterLabel(
+    getSupabase(),
+    input.subscriberId,
+    ticket.subscriberName ?? "A user"
+  );
   notifyAdminsSoon(
     "ticket_new",
     ticket.priority === "high"
@@ -244,32 +305,18 @@ export async function addTicketMessage(input: {
     ).catch(() => {});
     const reporterId = (t as any)?.subscriber_id as string | undefined;
     if (reporterId) {
-      // Partner reporters read their tickets on the partner door;
-      // everyone else in the subscriber app.
-      const { data: partnerRow } = await db
-        .from("partners")
-        .select("id")
-        .eq("user_id", reporterId)
-        .maybeSingle();
+      // Each reporter reads tickets on their own door: partner, agent,
+      // or the subscriber app.
+      const door = await reporterDoor(db, reporterId, input.ticketId);
       const excerpt = body.length > 140 ? `${body.slice(0, 140)}…` : body;
-      if (partnerRow) {
-        notifySoon(
-          reporterId,
-          "ticket_update",
-          "Support replied to your ticket",
-          excerpt,
-          `/partner/support/${input.ticketId}`,
-          "partner"
-        );
-      } else {
-        notifySoon(
-          reporterId,
-          "ticket_update",
-          "Support replied to your report",
-          excerpt,
-          `/app/support/${input.ticketId}`
-        );
-      }
+      notifySoon(
+        reporterId,
+        "ticket_update",
+        "Support replied to your ticket",
+        excerpt,
+        door.link,
+        door.audience
+      );
     }
   } else {
     // Reporter replied — alert every admin (migration_046).
@@ -278,18 +325,16 @@ export async function addTicketMessage(input: {
       .select("subject")
       .eq("id", input.ticketId)
       .maybeSingle();
-    const { data: reporterPartner } = await db
-      .from("partners")
-      .select("name")
-      .eq("user_id", user.id)
-      .maybeSingle();
     const { data: profile } = await db
       .from("profiles")
       .select("name")
       .eq("id", user.id)
       .maybeSingle();
-    const reporter =
-      (reporterPartner as any)?.name ?? (profile as any)?.name ?? "A user";
+    const reporter = await reporterLabel(
+      db,
+      user.id,
+      (profile as any)?.name ?? "A user"
+    );
     const excerpt = body.length > 140 ? `${body.slice(0, 140)}…` : body;
     notifyAdminsSoon(
       "ticket_reply",
@@ -350,14 +395,17 @@ export async function adminUpdateTicket(
     `"${(before as any)?.subject ?? id}" — ${changes}`
   ).catch(() => {});
 
-  // Tell the subscriber their report moved (status changes only).
+  // Tell the reporter their ticket moved (status changes only),
+  // on whichever door they read tickets.
   if (patch.status && (before as any)?.subscriber_id) {
+    const door = await reporterDoor(db, (before as any).subscriber_id, id);
     notifySoon(
       (before as any).subscriber_id,
       "ticket_update",
       `Your report was ${patch.status}`,
       `"${(before as any)?.subject ?? "Your report"}"`,
-      `/app/support/${id}`
+      door.link,
+      door.audience
     );
   }
 }

@@ -127,6 +127,18 @@ export default function AgentLogin() {
           </button>
         </form>
 
+        <p className="mt-5 text-center text-sm text-gray-400">
+          Locked out? Agent passwords are reset by the WashSMART team —
+          email{" "}
+          <a
+            href="mailto:support@washsmart.ng"
+            className="font-semibold text-[#48d87c]"
+          >
+            support@washsmart.ng
+          </a>{" "}
+          from your agent email and we&apos;ll sort it.
+        </p>
+
         <div className="mt-6">
           <AgentInstallPrompt />
         </div>

@@ -5,6 +5,7 @@
  * and bounty earnings. */
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   AGENT_BOUNTY_GATE_DAYS,
   AGENT_BOUNTY_GATE_WASHES,
@@ -194,6 +195,20 @@ export default function AgentDashboard() {
           ))}
         </div>
       )}
+
+      <Link
+        href="/agent/support"
+        className="mt-8 flex items-center justify-between gap-3 rounded-3xl bg-[#111a14] p-6 transition-colors hover:bg-[#152219]"
+      >
+        <div>
+          <h2 className="text-lg font-bold">🎧 Support</h2>
+          <p className="mt-1 text-sm text-gray-400">
+            Sign-in trouble, a partner who isn&apos;t showing, commission
+            questions — file a ticket and the WashSMART team will respond.
+          </p>
+        </div>
+        <span className="shrink-0 text-2xl text-[#48d87c]">→</span>
+      </Link>
 
       <div className="mt-8 rounded-3xl bg-[#111a14] p-6">
         <h2 className="text-lg font-bold">
