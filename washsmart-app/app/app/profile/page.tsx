@@ -370,6 +370,23 @@ export default function ProfilePage() {
         <ReferralCard />
       </div>
 
+      <Link href="/app/support" className="mt-6 block">
+        <Card>
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <h2 className="flex items-center gap-2 text-lg font-bold">
+                🎧 Support
+              </h2>
+              <p className="mt-1 text-sm text-gray-400">
+                Report a problem, see your reports and read replies from
+                the WashSMART team.
+              </p>
+            </div>
+            <span className="shrink-0 text-xl text-gray-400">→</span>
+          </div>
+        </Card>
+      </Link>
+
       <footer className="mt-10 border-t border-white/10 pb-4 pt-6">
         <nav className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold">
           <Link href="/" className="text-gray-300 transition-colors hover:text-white">
@@ -377,6 +394,9 @@ export default function ProfilePage() {
           </Link>
           <Link href="/find-a-wash" className="text-gray-300 transition-colors hover:text-white">
             Find a wash
+          </Link>
+          <Link href="/app/support" className="text-gray-300 transition-colors hover:text-white">
+            Support
           </Link>
           <Link href="/terms" className="text-gray-300 transition-colors hover:text-white">
             Terms of service

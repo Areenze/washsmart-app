@@ -518,6 +518,22 @@ export default function UserHome() {
           </div>
         )}
       </section>
+
+      <section className="mt-10">
+        <Link
+          href="/app/support"
+          className="flex items-center justify-between gap-4 rounded-2xl bg-[#111a14] p-5 shadow-sm"
+        >
+          <div>
+            <p className="font-bold">🎧 Need help?</p>
+            <p className="mt-1 text-sm text-gray-400">
+              Report a problem with a wash, a payment or your account —
+              and read our replies.
+            </p>
+          </div>
+          <span className="shrink-0 font-bold text-[#48d87c]">Support →</span>
+        </Link>
+      </section>
     </section>
   );
 }
