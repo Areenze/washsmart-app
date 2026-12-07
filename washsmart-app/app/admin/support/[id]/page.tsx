@@ -7,11 +7,15 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { ConfirmDialog } from "@/components/ui";
+import { TicketThread } from "@/components/ticket-thread";
 import {
+  addTicketMessage,
   adminUpdateTicket,
   categoryLabel,
   getTicket,
+  listTicketMessages,
   type Ticket,
+  type TicketMessage,
 } from "@/lib/db/support";
 
 const STATUSES = ["open", "investigating", "resolved", "closed"];
@@ -19,6 +23,7 @@ const STATUSES = ["open", "investigating", "resolved", "closed"];
 export default function AdminTicketDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [ticket, setTicket] = useState<Ticket | null>(null);
+  const [messages, setMessages] = useState<TicketMessage[]>([]);
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [pendingStatus, setPendingStatus] = useState<string | null>(null);
@@ -27,6 +32,12 @@ export default function AdminTicketDetailPage() {
     const t = await getTicket(id).catch(() => null);
     setTicket(t);
     setNotes(t?.internalNotes ?? "");
+    setMessages(await listTicketMessages(id).catch(() => []));
+  };
+
+  const sendReply = async (body: string) => {
+    await addTicketMessage({ ticketId: id, body, asAdmin: true });
+    setMessages(await listTicketMessages(id).catch(() => []));
   };
   useEffect(() => {
     load();
@@ -121,10 +132,18 @@ export default function AdminTicketDetailPage() {
       </div>
 
       <div className="mt-4 rounded-2xl bg-[#111a14] p-5">
-        <p className="text-xs uppercase text-gray-500">Subscriber&apos;s report</p>
-        <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">
-          {ticket.description || "No details provided."}
+        <p className="text-xs uppercase text-gray-500">
+          Conversation <span className="normal-case">(the reporter sees these replies)</span>
         </p>
+        <div className="mt-3">
+          <TicketThread
+            ticket={ticket}
+            messages={messages}
+            viewerRole="admin"
+            reporterLabel={ticket.subscriberName}
+            onSend={sendReply}
+          />
+        </div>
       </div>
 
       <div className="mt-4 rounded-2xl bg-[#111a14] p-5">

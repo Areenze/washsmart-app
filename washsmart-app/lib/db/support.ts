@@ -127,6 +127,107 @@ export async function getTicket(id: string): Promise<Ticket | null> {
   return data ? mapTicket(data) : null;
 }
 
+/* ---------------- conversation thread (migration_044) ---------------- */
+
+export interface TicketMessage {
+  id: string;
+  ticketId: string;
+  authorId: string;
+  authorRole: "reporter" | "admin";
+  body: string;
+  createdAt: string;
+}
+
+export async function listTicketMessages(
+  ticketId: string
+): Promise<TicketMessage[]> {
+  const { data, error } = await getSupabase()
+    .from("ticket_messages")
+    .select("*")
+    .eq("ticket_id", ticketId)
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return ((data ?? []) as any[]).map((r) => ({
+    id: r.id,
+    ticketId: r.ticket_id,
+    authorId: r.author_id,
+    authorRole: r.author_role,
+    body: r.body,
+    createdAt: r.created_at,
+  }));
+}
+
+/**
+ * Add a message to a ticket's thread. RLS decides who may write: the
+ * ticket's reporter (author_role 'reporter') or an admin ('admin').
+ * An admin reply notifies the reporter (in-app) and is audit-logged;
+ * a reporter reply just lands in the thread — the ticket's
+ * updated_at bump makes it visible in the admin queue.
+ */
+export async function addTicketMessage(input: {
+  ticketId: string;
+  body: string;
+  asAdmin: boolean;
+}): Promise<void> {
+  const db = getSupabase();
+  const {
+    data: { user },
+  } = await db.auth.getUser();
+  if (!user) throw new Error("Not signed in.");
+  const body = input.body.trim();
+  if (!body) throw new Error("Write a message first.");
+  const { error } = await db.from("ticket_messages").insert({
+    ticket_id: input.ticketId,
+    author_id: user.id,
+    author_role: input.asAdmin ? "admin" : "reporter",
+    body,
+  });
+  if (error) throw error;
+
+  if (input.asAdmin) {
+    const { data: t } = await db
+      .from("tickets")
+      .select("subject,subscriber_id")
+      .eq("id", input.ticketId)
+      .maybeSingle();
+    await logAdminAction(
+      "ticket.reply",
+      "ticket",
+      input.ticketId,
+      `"${(t as any)?.subject ?? input.ticketId}" — replied to reporter`
+    ).catch(() => {});
+    const reporterId = (t as any)?.subscriber_id as string | undefined;
+    if (reporterId) {
+      // Partner reporters read their tickets on the partner door;
+      // everyone else in the subscriber app.
+      const { data: partnerRow } = await db
+        .from("partners")
+        .select("id")
+        .eq("user_id", reporterId)
+        .maybeSingle();
+      const excerpt = body.length > 140 ? `${body.slice(0, 140)}…` : body;
+      if (partnerRow) {
+        notifySoon(
+          reporterId,
+          "ticket_update",
+          "Support replied to your ticket",
+          excerpt,
+          `/partner/support/${input.ticketId}`,
+          "partner"
+        );
+      } else {
+        notifySoon(
+          reporterId,
+          "ticket_update",
+          "Support replied to your report",
+          excerpt,
+          `/app/support/${input.ticketId}`
+        );
+      }
+    }
+  }
+}
+
 /* ---------------- admin ---------------- */
 
 export async function adminListTickets(status: string): Promise<Ticket[]> {

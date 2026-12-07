@@ -6,7 +6,15 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { currentUserId } from "@/lib/db/store";
-import { getTicket, categoryLabel, type Ticket } from "@/lib/db/support";
+import { TicketThread } from "@/components/ticket-thread";
+import {
+  addTicketMessage,
+  getTicket,
+  categoryLabel,
+  listTicketMessages,
+  type Ticket,
+  type TicketMessage,
+} from "@/lib/db/support";
 
 const STATUS_STYLE: Record<string, string> = {
   open: "bg-yellow-500/15 text-yellow-400",
@@ -18,6 +26,7 @@ const STATUS_STYLE: Record<string, string> = {
 export default function TicketDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [ticket, setTicket] = useState<Ticket | null>(null);
+  const [messages, setMessages] = useState<TicketMessage[]>([]);
   const [denied, setDenied] = useState(false);
 
   useEffect(() => {
@@ -29,9 +38,17 @@ export default function TicketDetailPage() {
       }
       const t = await getTicket(id).catch(() => null);
       if (!t || t.subscriberId !== uid) setDenied(true);
-      else setTicket(t);
+      else {
+        setTicket(t);
+        setMessages(await listTicketMessages(id).catch(() => []));
+      }
     })();
   }, [id]);
+
+  const sendReply = async (body: string) => {
+    await addTicketMessage({ ticketId: id, body, asAdmin: false });
+    setMessages(await listTicketMessages(id).catch(() => []));
+  };
 
   if (denied)
     return (
@@ -63,10 +80,15 @@ export default function TicketDetailPage() {
         {categoryLabel(ticket.category)}
         {ticket.partnerName ? ` · ${ticket.partnerName}` : ""}
       </p>
-      <div className="mt-6 rounded-2xl bg-[#111a14] p-5">
-        <p className="whitespace-pre-wrap text-sm leading-relaxed">
-          {ticket.description || "No details provided."}
-        </p>
+      <div className="mt-6">
+        <TicketThread
+          ticket={ticket}
+          messages={messages}
+          viewerRole="reporter"
+          reporterLabel="You"
+          onSend={sendReply}
+          inputClass="border-white/10 bg-[#111a14]"
+        />
       </div>
       <p className="mt-4 text-xs text-gray-500">
         Reported {new Date(ticket.createdAt).toLocaleString("en-NG")}.

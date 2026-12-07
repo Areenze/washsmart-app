@@ -74,7 +74,11 @@ export default function PartnerSupportPage() {
       ) : (
         <div className="mt-6 space-y-3">
           {tickets.map((t) => (
-            <div key={t.id} className="rounded-2xl bg-[#151515] p-5">
+            <Link
+              key={t.id}
+              href={`/partner/support/${t.id}`}
+              className="block rounded-2xl bg-[#151515] p-5"
+            >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="truncate font-bold">{t.subject}</p>
@@ -98,7 +102,7 @@ export default function PartnerSupportPage() {
               {t.description && (
                 <p className="mt-2 text-sm text-gray-300">{t.description}</p>
               )}
-            </div>
+            </Link>
           ))}
         </div>
       )}
