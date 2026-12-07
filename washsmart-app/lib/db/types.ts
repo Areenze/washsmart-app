@@ -174,6 +174,9 @@ export interface Subscription {
   startedAt: string; // ISO
   expiresAt: string; // ISO — wash credits valid until (30 days from purchase)
   email: string;
+  /** Subscriber's display name — only populated on the partner-side
+   * inspect stubs (migration_043), where the verify screen shows it. */
+  subscriberName?: string;
 }
 
 export interface WashTransaction {

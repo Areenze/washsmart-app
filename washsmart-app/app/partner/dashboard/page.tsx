@@ -10,6 +10,7 @@ import {
   currentPartnerSessionContext,
   fmtDate,
   fmtNaira,
+  fmtTime,
   getPendingSettlement,
   listPartnerTransactions,
   partnerStats,
@@ -97,7 +98,7 @@ function AttendantDashboard() {
                     Wash confirmed — {t.subscriberName}
                   </p>
                   <p className="text-xs text-gray-500">
-                    {t.type} · {fmtDate(t.at)}
+                    {t.type} · {fmtDate(t.at)}, {fmtTime(t.at)}
                   </p>
                 </div>
               </div>

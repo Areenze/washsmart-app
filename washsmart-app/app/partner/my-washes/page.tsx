@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/ui";
 import {
   currentPartnerSessionContext,
   fmtDate,
+  fmtTime,
   staffMyWashesToday,
   type StaffWashToday,
 } from "@/lib/db/store";
@@ -99,7 +100,7 @@ export default function MyWashesPage() {
               <div className="min-w-0">
                 <p className="truncate font-bold">{t.subscriberName}</p>
                 <p className="text-sm text-gray-400">
-                  {t.type} · {fmtDate(t.at)}
+                  {t.type} · {fmtDate(t.at)}, {fmtTime(t.at)}
                 </p>
               </div>
               <span className="shrink-0 text-sm font-bold text-[#48d87c]">

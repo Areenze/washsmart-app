@@ -9,7 +9,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
-  currentPartnerSession,
+  currentPartnerSessionContext,
   currentUserId,
   getWashExtrasStatus,
   getWashExtrasStatusByCode,
@@ -18,6 +18,7 @@ import {
   redeemExtrasSession,
   redeemWash,
   redeemWashByCode,
+  staffMyWashesToday,
   type PartnerStats,
   type WashExtrasStatus,
   partnerStats,
@@ -105,8 +106,10 @@ function VerifyInner() {
   }, [token, code, viaCode]);
 
   const approve = async () => {
-    const partner = await currentPartnerSession();
-    if (!partner) return;
+    const ctx = await currentPartnerSessionContext();
+    if (!ctx) return;
+    const partner = ctx.partner;
+    const isAttendant = ctx.role === "attendant";
     setPhase("approving");
     window.setTimeout(async () => {
       const res = token
@@ -131,9 +134,30 @@ function VerifyInner() {
         }
         setTx(finalTx);
         setWashesLeft(res.washesRemaining);
-        setStats(await partnerStats(partner.id));
+        // "Your washes today": owners count the shop's washes;
+        // attendants count only their own (migration_042 — the shop
+        // totals are money-adjacent and not theirs to see).
+        if (isAttendant) {
+          const mine = await staffMyWashesToday().catch(() => []);
+          setStats({
+            todayWashes: mine.length,
+            monthWashes: 0,
+            totalWashes: 0,
+            todayEarnings: 0,
+            monthEarnings: 0,
+            totalEarnings: 0,
+            subscribersServed: 0,
+          });
+        } else {
+          setStats(await partnerStats(partner.id));
+        }
         setPhase("approved");
-        const uid = await currentUserId().catch(() => null);
+        // The partner notification links to the full history, which is
+        // owner-only — attendants don't trigger it (the subscriber's
+        // own notification already fired inside the redeem call).
+        const uid = isAttendant
+          ? null
+          : await currentUserId().catch(() => null);
         if (uid) {
           notifySoon(
             uid,
@@ -200,8 +224,8 @@ function VerifyInner() {
             </div>
             <div className="flex items-center justify-between gap-3 py-1 text-sm">
               <span className="shrink-0 text-gray-400">Subscriber</span>
-              <span className="min-w-0 text-right font-bold [overflow-wrap:anywhere]" title={subscription.email}>
-                {subscription.email}
+              <span className="min-w-0 text-right font-bold [overflow-wrap:anywhere]">
+                {subscription.subscriberName || subscription.email || "Subscriber"}
               </span>
             </div>
           </div>
@@ -274,7 +298,13 @@ function VerifyInner() {
           </div>
           <h1 className="mt-5 text-3xl font-bold">Wash Approved</h1>
           <p className="mt-3 text-white/70">
-            {tx.subscriberName} · {tx.type}
+            {/* Attendants can't re-read the transaction row (owner-only
+                data), so their tx carries the generic fallback name —
+                prefer the name the inspect step already verified. */}
+            {tx.subscriberName && tx.subscriberName !== "Subscriber"
+              ? tx.subscriberName
+              : (subscription?.subscriberName ?? tx.subscriberName)}{" "}
+            · {tx.type}
           </p>
           {extrasNote && (
             <p className="mx-auto mt-3 max-w-sm text-sm text-[#65e28e]">

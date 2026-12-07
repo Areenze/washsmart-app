@@ -63,6 +63,17 @@ export function fmtDate(iso: string): string {
   }
 }
 
+export function fmtTime(iso: string): string {
+  try {
+    return new Date(iso).toLocaleTimeString("en-GB", {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  } catch {
+    return "";
+  }
+}
+
 export function fmtNaira(n: number): string {
   return "₦" + n.toLocaleString("en-NG");
 }
@@ -1497,12 +1508,13 @@ export async function inspectToken(
     planName: r.plan_name,
     price: "",
     amount: 0,
-    washesTotal: 0,
+    washesTotal: r.washes_total ?? 0,
     washesRemaining: r.washes_remaining,
     status: "active",
     startedAt: "",
     expiresAt: "",
     email: "",
+    subscriberName: r.subscriber_name ?? "",
   };
   return { ok: true, subscription };
 }
@@ -1646,12 +1658,13 @@ export async function inspectCode(
     planName: r.plan_name,
     price: "",
     amount: 0,
-    washesTotal: 0,
+    washesTotal: r.washes_total ?? 0,
     washesRemaining: r.washes_remaining,
     status: "active",
     startedAt: "",
     expiresAt: "",
     email: "",
+    subscriberName: r.subscriber_name ?? "",
   };
   return { ok: true, subscription };
 }
