@@ -10,6 +10,7 @@ import { Badge, ConfirmDialog, EmptyState } from "@/components/ui";
 import { fmtDate } from "@/lib/db/store";
 import {
   adminCancelSubscription,
+  adminRemoveVehicle,
   adminSubscriberDetail,
   ngn,
   type AdminSubscriberDetail,
@@ -33,6 +34,8 @@ export default function AdminSubscriberDetailPage() {
   const [d, setD] = useState<AdminSubscriberDetail | null | undefined>(undefined);
   const [cancelling, setCancelling] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<{ id: string; plan: string } | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<{ id: string; label: string; plate: string | null } | null>(null);
 
   const load = async () => {
     try {
@@ -58,6 +61,20 @@ export default function AdminSubscriberDetailPage() {
       window.alert(e instanceof Error ? e.message : "Could not cancel.");
     } finally {
       setCancelling(false);
+    }
+  };
+
+  const removeVehicle = async (reason: string) => {
+    if (!removeTarget) return;
+    setRemoving(true);
+    try {
+      await adminRemoveVehicle(params.id, removeTarget.id, reason);
+      setRemoveTarget(null);
+      await load();
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : "Could not remove the car.");
+    } finally {
+      setRemoving(false);
     }
   };
 
@@ -103,9 +120,19 @@ export default function AdminSubscriberDetailPage() {
           ) : (
             <ul className="space-y-2 text-sm">
               {d.vehicles.map((v) => (
-                <li key={v.id} className="rounded-xl bg-white/[0.03] px-3 py-2">
-                  <span className="font-bold">{v.label}</span>
-                  <span className="text-gray-400"> · {v.plate ?? "—"}{v.color ? ` · ${v.color}` : ""}</span>
+                <li key={v.id} className="flex items-center justify-between gap-3 rounded-xl bg-white/[0.03] px-3 py-2">
+                  <span className="min-w-0">
+                    <span className="font-bold">{v.label}</span>
+                    <span className="text-gray-400"> · {v.plate ?? "—"}{v.color ? ` · ${v.color}` : ""}</span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={removing}
+                    onClick={() => setRemoveTarget({ id: v.id, label: v.label, plate: v.plate })}
+                    className="shrink-0 text-xs font-bold text-red-400 hover:text-red-300 disabled:opacity-50"
+                  >
+                    Remove
+                  </button>
                 </li>
               ))}
             </ul>
@@ -230,6 +257,18 @@ export default function AdminSubscriberDetailPage() {
         requireInput
         onConfirm={(reason) => cancel(reason)}
         onCancel={() => setCancelTarget(null)}
+      />
+      <ConfirmDialog
+        open={removeTarget !== null}
+        title="Remove this car?"
+        body={`Remove ${removeTarget?.label ?? "this car"}${removeTarget?.plate ? ` (${removeTarget.plate})` : ""} from ${p.name}'s account?\n\nThe plate becomes available for another account immediately — that's the sold-car transfer path. Past washes are not affected. This is recorded in the audit log.`}
+        confirmLabel="Remove car"
+        danger
+        inputLabel="Reason"
+        inputPlaceholder="e.g. Car sold — new owner registering it"
+        requireInput
+        onConfirm={(reason) => removeVehicle(reason)}
+        onCancel={() => setRemoveTarget(null)}
       />
     </div>
   );

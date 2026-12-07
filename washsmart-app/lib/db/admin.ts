@@ -463,6 +463,40 @@ export async function adminCancelSubscription(
   );
 }
 
+/**
+ * Remove a car from a subscriber's account (sold car / transfer,
+ * wrong plate, duplicate). Frees the plate immediately under the
+ * one-plate-one-account rule (migration_050). Always audit-logged —
+ * admin changes to a subscriber's account are never silent. Past
+ * washes keep their vehicle snapshots.
+ */
+export async function adminRemoveVehicle(
+  subscriberId: string,
+  vehicleId: string,
+  reason: string
+): Promise<void> {
+  const db = getSupabase();
+  const { data: veh } = await db
+    .from("vehicles")
+    .select("id,label,plate")
+    .eq("id", vehicleId)
+    .eq("owner_id", subscriberId)
+    .maybeSingle();
+  if (!veh) throw new Error("That vehicle was not found on this subscriber.");
+  const { error } = await db
+    .from("vehicles")
+    .delete()
+    .eq("id", vehicleId)
+    .eq("owner_id", subscriberId);
+  if (error) throw error;
+  await logAdminAction(
+    "vehicle.remove",
+    "subscriber",
+    subscriberId,
+    `Removed ${(veh as any).label} · ${(veh as any).plate ?? "no plate"} (${vehicleId}). Reason: ${reason}`
+  );
+}
+
 /* ---------------- partners ---------------- */
 
 export interface AdminPartnerRow {
