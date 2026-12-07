@@ -220,6 +220,27 @@ export default function AdminPartnerDetailPage() {
           )}
         </Section>
 
+        <Section title="Settlement bank">
+          <BankEditor
+            partnerId={p.partner_id}
+            partnerName={p.name}
+            current={{
+              bankCode: p.bank_code ?? "",
+              bankName: p.bank_name ?? "",
+              accountNumber: p.bank_account_number ?? "",
+              accountName: p.bank_account_name ?? "",
+              last4: p.bank_account_last4 ?? "",
+            }}
+            onSaved={async () => {
+              try {
+                setD((await adminPartnerDetail(params.id)) ?? null);
+              } catch {
+                /* keep the current view; the save itself succeeded */
+              }
+            }}
+          />
+        </Section>
+
         <div className="space-y-4">
           <Section title="Verification">
             <dl className="space-y-2 text-sm">
@@ -415,6 +436,257 @@ export default function AdminPartnerDetailPage() {
             )}
           </Section>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/* Settlement-bank editor: the only UI that writes a partner's bank
+ * details (via /api/admin/partner-bank, admin + service role — the
+ * freeze trigger blocks every partner-side write). Mirrors the
+ * application wizard's Settlement step: bank list + Paystack
+ * account-name resolution, with a manual-name fallback for when
+ * resolution is unavailable (e.g. Paystack test mode). */
+function BankEditor({
+  partnerId,
+  partnerName,
+  current,
+  onSaved,
+}: {
+  partnerId: string;
+  partnerName: string;
+  current: {
+    bankCode: string;
+    bankName: string;
+    accountNumber: string;
+    accountName: string;
+    last4: string;
+  };
+  onSaved: () => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [bankList, setBankList] = useState<{ name: string; code: string }[]>([]);
+  const [bankCode, setBankCode] = useState(current.bankCode);
+  const [bankName, setBankName] = useState(current.bankName);
+  const [accountNumber, setAccountNumber] = useState(current.accountNumber);
+  const [accountName, setAccountName] = useState(current.accountName);
+  const [verified, setVerified] = useState(false);
+  const [resolving, setResolving] = useState(false);
+  const [resolveError, setResolveError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!editing || bankList.length > 0) return;
+    fetch("/api/banks")
+      .then((r) => r.json())
+      .then((j) => {
+        if (j?.ok) setBankList(j.banks ?? []);
+      })
+      .catch(() => {});
+  }, [editing, bankList.length]);
+
+  const hasBank = Boolean(current.bankName && (current.accountNumber || current.last4));
+
+  const resolveAccount = async () => {
+    setResolving(true);
+    setResolveError("");
+    try {
+      const res = await fetch("/api/banks/resolve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accountNumber, bankCode }),
+      });
+      const j = await res.json();
+      if (j?.ok) {
+        setAccountName(j.accountName);
+        setVerified(true);
+      } else {
+        setResolveError(j?.error ?? "Could not verify — enter the name manually.");
+      }
+    } catch {
+      setResolveError("Verification unavailable — enter the name manually.");
+    } finally {
+      setResolving(false);
+    }
+  };
+
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const { data: sess } = await getSupabase().auth.getSession();
+      const token = sess.session?.access_token;
+      if (!token) throw new Error("Session expired — sign in again.");
+      const res = await fetch("/api/admin/partner-bank", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          partnerId,
+          bankCode,
+          bankName,
+          accountNumber,
+          accountName,
+        }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok || !out.ok)
+        throw new Error(out.error || "Could not save the bank details.");
+      await logAdminAction(
+        "partner.bank_update",
+        "partner",
+        partnerId,
+        `${partnerName} — settlement bank set to ${bankName} ····${accountNumber.slice(-4)} (${accountName})${verified ? " [name verified with Paystack]" : ""}`
+      ).catch(() => {});
+      setNote("Bank details saved.");
+      setEditing(false);
+      await onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save the bank details.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const inputCls =
+    "w-full rounded-xl border border-white/10 bg-[#0a0f0c] px-4 py-3 text-sm";
+
+  if (!editing) {
+    return (
+      <div>
+        {hasBank ? (
+          <dl className="space-y-2 text-sm">
+            <div className="flex justify-between gap-4">
+              <dt className="text-gray-400">Bank</dt>
+              <dd className="text-right font-semibold">{current.bankName}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-gray-400">Account number</dt>
+              <dd className="text-right font-semibold">
+                {current.accountNumber || `····${current.last4}`}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-gray-400">Account name</dt>
+              <dd className="text-right font-semibold">
+                {current.accountName || "—"}
+              </dd>
+            </div>
+          </dl>
+        ) : (
+          <p className="text-sm text-amber-300">
+            No settlement bank on file — this partner cannot be paid until
+            one is added.
+          </p>
+        )}
+        {note && <p className="mt-3 text-sm font-semibold text-[#48d87c]">{note}</p>}
+        <button
+          onClick={() => {
+            setNote(null);
+            setError(null);
+            setEditing(true);
+          }}
+          className="mt-4 rounded-full bg-white/10 px-5 py-2 text-sm font-bold"
+        >
+          {hasBank ? "Change bank details" : "Add bank details"}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <label className="mb-1 block text-sm font-bold">Bank</label>
+        {bankList.length > 0 ? (
+          <select
+            value={bankCode}
+            onChange={(e) => {
+              const b = bankList.find((x) => x.code === e.target.value);
+              setBankCode(e.target.value);
+              setBankName(b?.name ?? "");
+              setVerified(false);
+            }}
+            className={inputCls}
+          >
+            <option value="">Choose the bank…</option>
+            {bankList.map((b) => (
+              <option key={b.code} value={b.code}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            value={bankName}
+            onChange={(e) => setBankName(e.target.value)}
+            placeholder="Bank name"
+            className={inputCls}
+          />
+        )}
+      </div>
+      <div>
+        <label className="mb-1 block text-sm font-bold">Account number</label>
+        <input
+          value={accountNumber}
+          onChange={(e) => {
+            setAccountNumber(e.target.value.replace(/\D/g, "").slice(0, 10));
+            setVerified(false);
+          }}
+          placeholder="10-digit account number"
+          inputMode="numeric"
+          className={inputCls}
+        />
+      </div>
+      {bankCode && accountNumber.length === 10 && !verified && (
+        <button
+          onClick={resolveAccount}
+          disabled={resolving}
+          className="rounded-full bg-[#20a957] px-5 py-2 text-sm font-bold text-white disabled:opacity-50"
+        >
+          {resolving ? "Verifying…" : "Verify account name"}
+        </button>
+      )}
+      {resolveError && (
+        <p className="text-sm font-semibold text-red-400">{resolveError}</p>
+      )}
+      <div>
+        <label className="mb-1 block text-sm font-bold">
+          Account name {verified && <span className="text-[#48d87c]">✓ verified with Paystack</span>}
+        </label>
+        <input
+          value={accountName}
+          onChange={(e) => setAccountName(e.target.value)}
+          placeholder="Name on the account"
+          className={inputCls}
+        />
+      </div>
+      {error && <p className="text-sm font-semibold text-red-400">{error}</p>}
+      <div className="flex gap-2">
+        <button
+          onClick={save}
+          disabled={
+            saving ||
+            bankName.trim().length <= 1 ||
+            accountNumber.length !== 10 ||
+            accountName.trim().length <= 1
+          }
+          className="rounded-full bg-[#20a957] px-5 py-2 text-sm font-bold text-white disabled:opacity-50"
+        >
+          {saving ? "Saving…" : "Save bank details"}
+        </button>
+        <button
+          onClick={() => setEditing(false)}
+          disabled={saving}
+          className="rounded-full bg-white/5 px-5 py-2 text-sm font-bold text-gray-300"
+        >
+          Cancel
+        </button>
       </div>
     </div>
   );
