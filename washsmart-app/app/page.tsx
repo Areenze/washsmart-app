@@ -6,7 +6,7 @@
  */
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { Brand, IconChip, Logo, Reveal } from "@/components/ui";
 import { getPlans } from "@/lib/db/store";
@@ -244,21 +244,43 @@ export default function EntryPage() {
           <div className="absolute inset-0 bg-gradient-to-t from-[#062b1e]/70 via-transparent to-transparent" />
 
           <div className="relative mx-auto flex h-full max-w-7xl flex-col justify-center px-5">
-            <p className="mb-3 text-xs font-bold tracking-[0.2em] text-[#65e28e] md:text-sm">
+            <p
+              className="hero-line mb-3 text-xs font-bold tracking-[0.2em] text-[#65e28e] md:text-sm"
+              style={{ "--d": "0.05s" } as CSSProperties}
+            >
               LAUNCHING SOON ACROSS LAGOS
             </p>
             <h1 className="max-w-2xl text-4xl font-bold leading-tight text-white md:text-6xl">
-              Subscribe. Get credits.{" "}
-              <span className="text-gradient-brand">Get washed.</span>
+              <span
+                className="hero-line block"
+                style={{ "--d": "0.2s" } as CSSProperties}
+              >
+                Subscribe. Get credits.
+              </span>{" "}
+              <span
+                className="hero-line text-gradient-brand block"
+                style={{ "--d": "0.38s" } as CSSProperties}
+              >
+                Get washed.
+              </span>
             </h1>
-            <p className="mt-5 max-w-xl text-lg text-white/85">
+            <p
+              className="hero-line mt-5 max-w-xl text-lg text-white/85"
+              style={{ "--d": "0.56s" } as CSSProperties}
+            >
               One subscription. A clean car, all month long.
             </p>
-            <p className="mt-2 max-w-xl text-white/75">
+            <p
+              className="hero-line mt-2 max-w-xl text-white/75"
+              style={{ "--d": "0.7s" } as CSSProperties}
+            >
               Prepay once and wash at approved centers across Lagos — no cash
               at the center, no paying per visit. Just scan, wash and go.
             </p>
-            <div className="mt-8 flex flex-wrap gap-3">
+            <div
+              className="hero-line mt-8 flex flex-wrap gap-3"
+              style={{ "--d": "0.86s" } as CSSProperties}
+            >
               <Link
                 href="#plans"
                 className="inline-block rounded-full bg-[#20a957] px-8 py-4 text-lg font-semibold tracking-wide text-white shadow-lg shadow-[#20a957]/25 transition-all duration-200 hover:bg-[#1a8a47] hover:shadow-xl hover:shadow-[#20a957]/30 active:scale-[0.98]"
@@ -274,7 +296,11 @@ export default function EntryPage() {
             </div>
 
             {/* Location search pill → partner finder */}
-            <form onSubmit={findWash} className="mt-6 max-w-xl">
+            <form
+              onSubmit={findWash}
+              className="hero-line mt-6 max-w-xl"
+              style={{ "--d": "1.02s" } as CSSProperties}
+            >
               <div className="flex flex-col gap-2 rounded-3xl bg-white p-2 shadow-xl sm:flex-row sm:items-center sm:rounded-full sm:pl-5">
                 <div className="flex flex-1 items-center gap-2 px-3 sm:px-0">
                   <span aria-hidden className="text-lg">📍</span>

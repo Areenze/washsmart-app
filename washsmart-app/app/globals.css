@@ -98,6 +98,24 @@ select option {
   transform: none;
 }
 
+/* Hero entrance — staggered line reveal: each line rolls in one after
+ * another on page load; per-line delay comes from the --d custom property. */
+@keyframes hero-rise {
+  from {
+    opacity: 0;
+    transform: translateY(26px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.hero-line {
+  opacity: 0;
+  animation: hero-rise 0.7s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+  animation-delay: var(--d, 0s);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -106,6 +124,10 @@ select option {
     opacity: 1;
     transform: none;
     transition: none;
+  }
+  .hero-line {
+    opacity: 1;
+    animation: none;
   }
 }
 
