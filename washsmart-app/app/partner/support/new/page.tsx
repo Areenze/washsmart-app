@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { currentPartnerSession, currentUserId } from "@/lib/db/store";
-import { createTicket, TICKET_CATEGORIES } from "@/lib/db/support";
+import { createTicket, PARTNER_TICKET_CATEGORIES } from "@/lib/db/support";
 
 export default function NewPartnerTicketPage() {
   const router = useRouter();
@@ -74,7 +74,7 @@ export default function NewPartnerTicketPage() {
             onChange={(e) => setCategory(e.target.value)}
             className="w-full rounded-xl border border-white/10 bg-[#151515] px-4 py-3"
           >
-            {TICKET_CATEGORIES.map((c) => (
+            {PARTNER_TICKET_CATEGORIES.map((c) => (
               <option key={c.key} value={c.key}>
                 {c.label}
               </option>

@@ -8,7 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { currentUserId } from "@/lib/db/store";
 import { getSupabase } from "@/lib/db/supabase";
-import { createTicket, TICKET_CATEGORIES } from "@/lib/db/support";
+import { createTicket, SUBSCRIBER_TICKET_CATEGORIES } from "@/lib/db/support";
 
 interface WashInfo {
   id: string;
@@ -110,7 +110,7 @@ function NewTicketForm() {
             onChange={(e) => setCategory(e.target.value)}
             className="w-full rounded-xl border border-white/10 bg-[#111a14] px-4 py-3"
           >
-            {TICKET_CATEGORIES.map((c) => (
+            {SUBSCRIBER_TICKET_CATEGORIES.map((c) => (
               <option key={c.key} value={c.key}>
                 {c.label}
               </option>

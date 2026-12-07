@@ -4,7 +4,8 @@ import { getSupabase } from "./supabase";
 import { logAdminAction } from "./admin";
 import { notifySoon } from "./notifications";
 
-export const TICKET_CATEGORIES: { key: string; label: string }[] = [
+/** Subscriber concerns — shown on the subscriber report form. */
+export const SUBSCRIBER_TICKET_CATEGORIES: { key: string; label: string }[] = [
   { key: "wash_quality", label: "Poor wash quality" },
   { key: "refused_redemption", label: "Partner refused redemption" },
   { key: "qr_problem", label: "QR / scan problem" },
@@ -14,6 +15,27 @@ export const TICKET_CATEGORIES: { key: string; label: string }[] = [
   { key: "refund_request", label: "Refund request" },
   { key: "account_problem", label: "Account problem" },
   { key: "other", label: "Other" },
+];
+
+/** Partner problems — shown on the partner ticket form. A partner's
+ *  world is settlements, scanning and subscribers, not wash quality. */
+export const PARTNER_TICKET_CATEGORIES: { key: string; label: string }[] = [
+  { key: "settlement_not_received", label: "Settlement / payout not received" },
+  { key: "wash_not_credited", label: "Wash missing from my earnings" },
+  { key: "scan_problem_partner", label: "Can't scan a subscriber's code" },
+  { key: "subscriber_dispute", label: "Problem with a subscriber" },
+  { key: "bank_change", label: "Change my settlement bank" },
+  { key: "login_problem", label: "Can't sign in (owner or attendant PIN)" },
+  { key: "app_problem", label: "App not working" },
+  { key: "other", label: "Other" },
+];
+
+/** Union of both lists — categoryLabel resolves any stored key. */
+export const TICKET_CATEGORIES: { key: string; label: string }[] = [
+  ...SUBSCRIBER_TICKET_CATEGORIES,
+  ...PARTNER_TICKET_CATEGORIES.filter(
+    (p) => !SUBSCRIBER_TICKET_CATEGORIES.some((s) => s.key === p.key)
+  ),
 ];
 
 export const TICKET_STATUSES = ["open", "investigating", "resolved", "closed"] as const;
@@ -71,7 +93,9 @@ export async function createTicket(input: {
   description: string;
 }): Promise<Ticket> {
   let priority =
-    input.category === "payment_issue" || input.category === "refund_request"
+    input.category === "payment_issue" ||
+    input.category === "refund_request" ||
+    input.category === "settlement_not_received"
       ? "high"
       : "normal";
   // Priority-support perk (migration_037): Standard and Premium
