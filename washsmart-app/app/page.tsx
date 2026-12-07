@@ -16,11 +16,11 @@ const SLIDES = ["/images/hero-1.jpg", "/images/hero-2.jpg", "/images/hero-3.jpg"
 const SLIDE_MS = 5000;
 
 const STEPS: [string, string, string][] = [
-  ["01", "Subscribe", "Choose the plan that fits how often you wash."],
-  ["02", "Get credits", "Your subscription loads wash credits to your account."],
-  ["03", "Find a partner", "Pick any approved WashSMART wash center near you."],
-  ["04", "Redeem", "Show your QR code — the partner scans it to verify."],
-  ["05", "Get washed", "One credit is deducted and your wash is recorded."],
+  ["01", "Subscribe", "One payment covers your washes for the next 30 days."],
+  ["02", "Get credits", "Credits land in your account instantly — ready when you are."],
+  ["03", "Find a partner", "Your credits work at every approved center, not just one."],
+  ["04", "Redeem", "No cash, no transfer at the center — one scan and you're in."],
+  ["05", "Get washed", "Every wash includes dashboard, carpet and boot cleaning at no extra cost."],
 ];
 
 const FAQS: [string, string][] = [
@@ -252,25 +252,24 @@ export default function EntryPage() {
               <span className="text-gradient-brand">Get washed.</span>
             </h1>
             <p className="mt-5 max-w-xl text-lg text-white/85">
-              One subscription. Multiple washes.
+              One subscription. A clean car, all month long.
             </p>
             <p className="mt-2 max-w-xl text-white/75">
-              WashSMART gives you wash credits you can redeem at approved
-              car-wash centers across Lagos. No cash at the wash center — just
-              verify, redeem and wash.
+              Prepay once and wash at approved centers across Lagos — no cash
+              at the center, no paying per visit. Just scan, wash and go.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link
                 href="#plans"
                 className="inline-block rounded-full bg-[#20a957] px-8 py-4 text-lg font-semibold tracking-wide text-white shadow-lg shadow-[#20a957]/25 transition-all duration-200 hover:bg-[#1a8a47] hover:shadow-xl hover:shadow-[#20a957]/30 active:scale-[0.98]"
               >
-                View Plans
+                See Plans — From ₦10,000 &rarr;
               </Link>
               <Link
                 href="/app/signup"
                 className="inline-block rounded-full border-2 border-white/30 px-8 py-4 text-lg font-semibold tracking-wide text-white transition-all duration-200 hover:border-white/60 hover:bg-white/5 active:scale-[0.98]"
               >
-                🚗 I&rsquo;m a Car Owner &rarr;
+                🚗 I Own a Car — Wash It Monthly, For Less &rarr;
               </Link>
             </div>
 
@@ -632,7 +631,7 @@ export default function EntryPage() {
               href="/app/signup"
               className="mt-6 inline-block rounded-full border-2 border-[#20a957]/50 px-8 py-3.5 font-bold text-[#48d87c] transition-all duration-200 hover:border-[#20a957] hover:bg-[#20a957]/10 active:scale-[0.98]"
             >
-              Start Referring &rarr;
+              Earn Free Washes &rarr;
             </Link>
           </Reveal>
         </div>
@@ -727,7 +726,7 @@ export default function EntryPage() {
               rel="noopener noreferrer"
               className="mt-8 inline-block rounded-full bg-[#20a957] px-8 py-4 text-lg font-semibold text-white shadow-lg shadow-[#20a957]/25 transition-all duration-200 hover:bg-[#1a8a47] active:scale-[0.98]"
             >
-              Become a Partner &rarr;
+              Become a Partner — Get Prepaid Customers &rarr;
             </Link>
           </Reveal>
         </div>
@@ -791,7 +790,7 @@ export default function EntryPage() {
                 href="/app/signup"
                 className="inline-block rounded-full bg-[#20a957] px-8 py-4 text-lg font-semibold text-white shadow-lg shadow-[#20a957]/25 transition-all duration-200 hover:bg-[#1a8a47] active:scale-[0.98]"
               >
-                Get Started &rarr;
+                Start Washing for Less &rarr;
               </Link>
               <Link
                 href="/join"
