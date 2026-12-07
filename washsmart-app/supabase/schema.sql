@@ -186,6 +186,15 @@ create table if not exists vehicle_additions (
   created_at timestamptz not null default now()
 );
 
+-- One plate = one account (migration_050), compared normalised.
+create or replace function normalize_plate(p text)
+returns text language sql immutable as $$
+  select upper(regexp_replace(coalesce(p, ''), '[^A-Za-z0-9]', '', 'g'));
+$$;
+create unique index if not exists vehicles_plate_unique
+  on vehicles ((normalize_plate(plate)))
+  where plate is not null and normalize_plate(plate) <> '';
+
 -- ---------- subscriptions ----------
 create table if not exists subscriptions (
   id                uuid primary key default gen_random_uuid(),

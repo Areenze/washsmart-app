@@ -1161,6 +1161,33 @@ export async function getMyReferralBonus(): Promise<number> {
   return 1;
 }
 
+/** Plate comparison key — mirrors public.normalize_plate (migration_050). */
+function normalizePlate(p: string): string {
+  return (p ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+const PLATE_TAKEN_MESSAGE =
+  "This plate is already registered on another account. If you just bought this car, contact Support and we'll transfer it.";
+
+/** Map raw vehicle-write errors to subscriber-friendly messages. */
+function friendlyVehicleError(error: any): Error {
+  const msg = error?.message ?? "";
+  if (msg.includes("CAR_LIMIT")) {
+    return new Error(
+      "Your current plan covers fewer cars than this. Remove a car or upgrade your plan to add more."
+    );
+  }
+  if (msg.includes("SWAP_LIMIT")) {
+    return new Error(
+      "You've used your 2 car changes for this cycle. Car changes reset when your pack renews."
+    );
+  }
+  if (error?.code === "23505" || msg.includes("vehicles_plate_unique")) {
+    return new Error(PLATE_TAKEN_MESSAGE);
+  }
+  return error instanceof Error ? error : new Error(msg || "Save failed.");
+}
+
 /**
  * Diff-based save (insert new / update kept / delete removed) so that
  * editing a car never trips the per-plan car cap, and cars registered
@@ -1192,6 +1219,31 @@ export async function saveVehicles(v: Vehicle[]): Promise<void> {
     .filter((r) => !keepIds.has(r.id as string))
     .map((r) => r.id as string);
   const freshCount = v.filter((x) => !existingIds.has(x.id)).length;
+  // Plate rules pre-check (migration_050: one plate = one account) —
+  // all before any delete, so a refused save changes nothing.
+  {
+    const seen = new Map<string, string>();
+    for (const x of v) {
+      const norm = normalizePlate(x.plate ?? "");
+      if (!norm) continue;
+      if (seen.has(norm)) {
+        throw new Error("You've entered the same plate number twice.");
+      }
+      seen.set(norm, x.id);
+      const clash = existingRows.find(
+        (r) => r.id !== x.id && normalizePlate(r.plate ?? "") === norm
+      );
+      if (clash) {
+        throw new Error("That plate is already on one of your cars.");
+      }
+    }
+    for (const norm of seen.keys()) {
+      const { data: taken } = await sb.rpc("plate_registered_elsewhere", {
+        p_plate: norm,
+      });
+      if (taken) throw new Error(PLATE_TAKEN_MESSAGE);
+    }
+  }
   // Swap budget pre-check (migration_049): if this save adds cars
   // beyond the cycle budget, fail BEFORE deleting anything — otherwise
   // a remove+add save could delete the old car and then be refused.
@@ -1221,7 +1273,7 @@ export async function saveVehicles(v: Vehicle[]): Promise<void> {
         body_class: x.bodyClass ?? classifyVehicleLabel(x.label),
       })
       .eq("id", x.id);
-    if (error) throw error;
+    if (error) throw friendlyVehicleError(error);
   }
   const fresh = v.filter((x) => !existingIds.has(x.id));
   if (fresh.length > 0) {
@@ -1234,19 +1286,7 @@ export async function saveVehicles(v: Vehicle[]): Promise<void> {
         body_class: x.bodyClass ?? classifyVehicleLabel(x.label),
       }))
     );
-    if (error) {
-      if ((error.message ?? "").includes("CAR_LIMIT")) {
-        throw new Error(
-          "Your current plan covers fewer cars than this. Remove a car or upgrade your plan to add more."
-        );
-      }
-      if ((error.message ?? "").includes("SWAP_LIMIT")) {
-        throw new Error(
-          "You've used your 2 car changes for this cycle. Car changes reset when your pack renews."
-        );
-      }
-      throw error;
-    }
+    if (error) throw friendlyVehicleError(error);
   }
 }
 
