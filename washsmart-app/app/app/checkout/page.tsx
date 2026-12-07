@@ -20,6 +20,7 @@ import {
   sendSignInLink,
 } from "@/lib/db/store";
 import type { Plan, Vehicle } from "@/lib/db/types";
+import { standardAmount } from "@/lib/promo";
 
 export default function CheckoutPage() {
   return (
@@ -195,6 +196,9 @@ function CheckoutInner() {
               <span className="text-gray-400">{plan.name} Plan (30-day credits)</span>
               <span className="font-bold">{plan.price}</span>
             </div>
+            <p className="mt-2 text-xs font-semibold text-[#48d87c]">
+              🎉 Promo price applied — standard price ₦{standardAmount(plan.amount, plan.washes).toLocaleString("en-NG")} applies after the promo period.
+            </p>
             <div className="mt-3 flex justify-between border-t border-[#20a957]/20 pt-3 font-bold">
               <span>Total due today</span>
               <span className="text-[#48d87c]">{plan.price}</span>

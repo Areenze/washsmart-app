@@ -10,6 +10,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { Brand, IconChip, Logo, Reveal } from "@/components/ui";
 import { getPlans } from "@/lib/db/store";
+import { PROMO_NOTE, standardAmount } from "@/lib/promo";
 import type { Plan } from "@/lib/db/types";
 
 const SLIDES = ["/images/hero-lagos.jpg", "/images/hero-1.jpg", "/images/hero-2.jpg", "/images/hero-yuec.jpg"];
@@ -589,9 +590,17 @@ export default function EntryPage() {
                     {p.name}
                   </p>
                   <p className="mt-2 text-4xl font-bold">
-                    ₦{p.amount.toLocaleString("en-NG")}
+                    ₦{p.amount.toLocaleString("en-NG")}{" "}
+                    <span className="align-middle text-lg font-semibold text-gray-500 line-through">
+                      ₦{standardAmount(p.amount, p.washes).toLocaleString("en-NG")}
+                    </span>
                   </p>
                   <p className="mt-1 text-sm text-gray-400">per 30 days</p>
+                  <p className="mt-2">
+                    <span className="inline-block rounded-full bg-[#20a957]/15 px-3 py-1 text-xs font-bold text-[#48d87c]">
+                      🎉 PROMO PRICE — SAVE ₦{(standardAmount(p.amount, p.washes) - p.amount).toLocaleString("en-NG")}
+                    </span>
+                  </p>
                   <p className="mt-4 text-2xl font-bold text-[#48d87c]">
                     {p.washes} wash{p.washes === 1 ? "" : "es"}
                   </p>
@@ -626,6 +635,9 @@ export default function EntryPage() {
               </Reveal>
             ))}
           </div>
+          <p className="mx-auto mt-8 max-w-2xl text-center text-sm font-semibold text-[#48d87c]">
+            {PROMO_NOTE}
+          </p>
           <p className="mt-6 text-center text-xs text-gray-500">
             Credits valid 30 days from purchase. Renew before they expire
             and unused credits roll over.

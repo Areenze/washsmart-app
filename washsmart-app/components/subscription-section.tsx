@@ -16,6 +16,7 @@ import {
   type ExtrasStatus,
 } from "@/lib/db/store";
 import type { Plan, Subscription } from "@/lib/db/types";
+import { PROMO_NOTE, standardAmount } from "@/lib/promo";
 
 export function SubscriptionSection() {
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -98,9 +99,17 @@ export function SubscriptionSection() {
               )}
               <h3 className="text-xl font-bold">{plan.name}</h3>
               <div className="mt-5 text-4xl font-bold">
-                {plan.price}
+                {plan.price}{" "}
+                <span className="align-middle text-lg font-semibold text-gray-500 line-through">
+                  ₦{standardAmount(plan.amount, plan.washes).toLocaleString("en-NG")}
+                </span>
                 <span className="text-sm font-normal text-gray-400">/30 days</span>
               </div>
+              <p className="mt-2">
+                <span className="inline-block rounded-full bg-[#20a957]/10 px-3 py-1 text-xs font-bold text-[#48d87c]">
+                  🎉 PROMO PRICE — SAVE ₦{(standardAmount(plan.amount, plan.washes) - plan.amount).toLocaleString("en-NG")}
+                </span>
+              </p>
               <div className="mt-6 space-y-3 text-sm">
                 {planPerkLines(plan).map((line) => (
                   <p key={line}>
@@ -127,6 +136,10 @@ export function SubscriptionSection() {
           );
         })}
       </div>
+
+      <p className="mx-auto mt-8 max-w-2xl text-center text-sm font-semibold text-[#48d87c]">
+        {PROMO_NOTE}
+      </p>
 
       <p className="mt-6 text-center text-xs text-gray-500">
         Demo checkout — no real charge is made. Paystack integration in production.
