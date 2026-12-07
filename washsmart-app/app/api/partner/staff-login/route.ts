@@ -1,0 +1,117 @@
+/* POST /api/partner/staff-login — attendant sign-in (migration_042).
+ *
+ * Body: { partnerCode: string, pin: string } — the issued Partner ID
+ * (WS-2026-XXXX) plus the attendant's 4–6 digit PIN.
+ *
+ * Attendants have no email/password: the PIN is verified here against
+ * the scrypt hash in partner_staff (per-partner, so a PIN only has to
+ * be unique inside one car wash). On a match we mint a magic-link
+ * token for the attendant's linked auth user and return its hash; the
+ * client exchanges it via supabase.auth.verifyOtp, which establishes
+ * the real session. From then on the database enforces the attendant's
+ * limits itself: the money tables key on partners.user_id (the owner),
+ * which an attendant's auth user never satisfies, and the redeem RPCs
+ * stamp every wash with the attendant who scanned it.
+ *
+ * Brute-force guard: 10 failed attempts against one partner inside 15
+ * minutes locks attendant sign-in for that partner until they age out
+ * (staff_login_attempts, service-role only). The error is deliberately
+ * generic — it never says whether the partner or the PIN was wrong.
+ */
+
+import { adminClient } from "@/lib/supabase-admin";
+import { isValidPin, verifyPin } from "@/lib/staff-pin";
+
+const MAX_ATTEMPTS = 10;
+const WINDOW_MINUTES = 15;
+
+const genericFail = () =>
+  Response.json(
+    { ok: false, error: "Partner ID or PIN not recognised. Check both and try again." },
+    { status: 401 }
+  );
+
+export async function POST(request: Request) {
+  try {
+    const { partnerCode, pin } = (await request.json().catch(() => ({}))) as {
+      partnerCode?: string;
+      pin?: string;
+    };
+    const code = (partnerCode ?? "").trim().toUpperCase();
+    if (!code || !isValidPin(pin)) return genericFail();
+
+    const admin = adminClient();
+    if (!admin)
+      return Response.json(
+        { ok: false, error: "Sign-in service not configured." },
+        { status: 500 }
+      );
+
+    const { data: partner, error: pErr } = await admin
+      .from("partners")
+      .select("id,partner_id,name,status")
+      .eq("partner_id", code)
+      .maybeSingle();
+    if (pErr) throw pErr;
+    if (!partner || partner.status !== "approved") return genericFail();
+
+    // Lockout: too many recent failures against this partner.
+    const since = new Date(
+      Date.now() - WINDOW_MINUTES * 60_000
+    ).toISOString();
+    const { count } = await admin
+      .from("staff_login_attempts")
+      .select("id", { count: "exact", head: true })
+      .eq("partner_id", partner.id)
+      .gte("attempted_at", since);
+    if ((count ?? 0) >= MAX_ATTEMPTS)
+      return Response.json(
+        {
+          ok: false,
+          error:
+            "Too many failed attempts for this car wash. Attendant sign-in is paused for a few minutes — ask the owner to sign in.",
+        },
+        { status: 429 }
+      );
+
+    const { data: staffRows, error: sErr } = await admin
+      .from("partner_staff")
+      .select("id,name,pin_hash,auth_email,user_id,active")
+      .eq("partner_id", partner.id)
+      .eq("active", true);
+    if (sErr) throw sErr;
+
+    const match = (staffRows ?? []).find((s: any) =>
+      verifyPin(pin, s.pin_hash)
+    );
+    if (!match || !match.user_id) {
+      await admin
+        .from("staff_login_attempts")
+        .insert({ partner_id: partner.id });
+      return genericFail();
+    }
+
+    // Mint a one-time magic-link token for the attendant's auth user.
+    const { data: linkData, error: linkErr } =
+      await admin.auth.admin.generateLink({
+        type: "magiclink",
+        email: match.auth_email,
+      });
+    if (linkErr) throw linkErr;
+    const tokenHash = linkData?.properties?.hashed_token;
+    if (!tokenHash) throw new Error("Could not create the sign-in token.");
+
+    return Response.json({
+      ok: true,
+      tokenHash,
+      partner: { id: partner.id, partnerId: partner.partner_id, name: partner.name },
+      staff: { id: match.id, name: match.name },
+    });
+  } catch (e) {
+    console.error("staff-login failed:", e);
+    return Response.json(
+      { ok: false, error: "Could not sign in. Try again." },
+      { status: 500 }
+    );
+  }
+}

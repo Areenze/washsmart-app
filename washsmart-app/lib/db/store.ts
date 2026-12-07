@@ -259,6 +259,8 @@ function mapWashTx(r: any): WashTransaction {
     type: r.type,
     at: r.redeemed_at,
     payout: r.payout,
+    scannedByName: r.scanned_by_name ?? null,
+    scannedByStaffId: r.scanned_by_staff_id ?? null,
   };
 }
 
@@ -1552,7 +1554,7 @@ async function finishRedeem(
   const { data: tx } = await sb
     .from("wash_transactions")
     .select(
-      "id,subscription_id,subscriber_id,partner_id,type,payout,redeemed_at,subscriber:profiles(name),partner:partners(name,area)"
+      "id,subscription_id,subscriber_id,partner_id,type,payout,redeemed_at,scanned_by_name,scanned_by_staff_id,subscriber:profiles(name),partner:partners(name,area)"
     )
     .eq("id", row.wash_id)
     .maybeSingle();
@@ -1690,7 +1692,7 @@ export async function redeemWashByCode(
 /* ---------------- history & stats ---------------- */
 
 const TX_COLS =
-  "id,subscription_id,partner_id,type,payout,redeemed_at,subscriber:profiles(name),partner:partners(name,area)";
+  "id,subscription_id,partner_id,type,payout,redeemed_at,scanned_by_name,scanned_by_staff_id,subscriber:profiles(name),partner:partners(name,area)";
 
 /* -------- extras session at the partner door (migration_038) -------- */
 
@@ -1845,7 +1847,7 @@ export async function getPartnerTransaction(
   const { data, error } = await getSupabase()
     .from("wash_transactions")
     .select(
-      "id,subscription_id,subscriber_id,partner_id,token_hash,type,payout,redeemed_at,subscriber:profiles(name),partner:partners(name)"
+      "id,subscription_id,subscriber_id,partner_id,token_hash,type,payout,redeemed_at,scanned_by_name,scanned_by_staff_id,subscriber:profiles(name),partner:partners(name)"
     )
     .eq("id", txId)
     .eq("partner_id", partnerId)
@@ -1954,6 +1956,68 @@ export async function lifetimeSettled(
 
 /* ---------------- partner session ---------------- */
 
+/* Two roles share the partner app (migration_042): the OWNER (the
+ * partner's own login — full access incl. all money views) and
+ * ATTENDANTS (partner_staff accounts the owner creates; scan + redeem
+ * + their own washes today, nothing financial). The stored session
+ * records which role signed in; the database enforces the split (the
+ * money tables key on partners.user_id, which an attendant never
+ * satisfies). Legacy stored values are a bare partner id = owner. */
+export type PartnerRole = "owner" | "attendant";
+
+export interface PartnerSessionContext {
+  partner: Partner;
+  role: PartnerRole;
+  staffId?: string;
+  staffName?: string;
+}
+
+interface StoredPartnerSession {
+  id: string;
+  role: PartnerRole;
+  staffId?: string;
+  staffName?: string;
+}
+
+function readStoredPartnerSession(): StoredPartnerSession | null {
+  if (!isBrowser()) return null;
+  try {
+    const raw = window.localStorage.getItem(PARTNER_SESSION_KEY);
+    if (!raw) return null;
+    if (raw.startsWith("{")) {
+      const p = JSON.parse(raw) as Partial<StoredPartnerSession>;
+      if (!p || typeof p.id !== "string") return null;
+      return {
+        id: p.id,
+        role: p.role === "attendant" ? "attendant" : "owner",
+        staffId: p.staffId,
+        staffName: p.staffName,
+      };
+    }
+    return { id: raw, role: "owner" };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredPartnerSession(s: StoredPartnerSession): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(PARTNER_SESSION_KEY, JSON.stringify(s));
+  } catch {
+    /* ignore */
+  }
+}
+
+function clearStoredPartnerSession(): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.removeItem(PARTNER_SESSION_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
 /**
  * Partner App login. The username is the Partner ID (e.g. "WS-2026-0001").
  * The ID is resolved to the partner's auth email server-side, then Supabase
@@ -1977,20 +2041,90 @@ export async function partnerLogin(
     password,
   });
   if (signInError) return { ok: false, reason: "wrong-password" };
-  if (isBrowser()) {
-    try {
-      window.localStorage.setItem(PARTNER_SESSION_KEY, id);
-    } catch {
-      /* ignore */
-    }
-  }
+  writeStoredPartnerSession({ id, role: "owner" });
   const partner = await getPartner(id);
   if (!partner) return { ok: false, reason: "unknown-identity" };
   return { ok: true, partner };
 }
 
+/**
+ * Attendant sign-in (migration_042): Partner ID + PIN, verified
+ * server-side by /api/partner/staff-login, which returns a one-time
+ * magic-link token for the attendant's auth user. Exchanging it here
+ * establishes the real Supabase session; the stored partner session
+ * records the attendant role + identity.
+ */
+export type StaffLoginResult =
+  | { ok: true; partner: Partner }
+  | { ok: false; error: string };
+
+export async function staffLogin(
+  partnerCode: string,
+  pin: string
+): Promise<StaffLoginResult> {
+  let body: any;
+  try {
+    const res = await fetch("/api/partner/staff-login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ partnerCode: partnerCode.trim(), pin }),
+    });
+    body = await res.json().catch(() => ({}));
+    if (!res.ok || !body?.ok)
+      return {
+        ok: false,
+        error: body?.error ?? "Partner ID or PIN not recognised.",
+      };
+  } catch {
+    return { ok: false, error: "Could not reach the sign-in service. Try again." };
+  }
+  const sb = getSupabase();
+  const { error } = await sb.auth.verifyOtp({
+    token_hash: body.tokenHash,
+    type: "magiclink",
+  });
+  if (error)
+    return { ok: false, error: "Could not complete sign-in. Try again." };
+  writeStoredPartnerSession({
+    id: body.partner.id,
+    role: "attendant",
+    staffId: body.staff.id,
+    staffName: body.staff.name,
+  });
+  const partner = await getPartnerPublic(body.partner.id);
+  if (!partner)
+    return { ok: false, error: "Could not load the car wash. Try again." };
+  return { ok: true, partner };
+}
+
 export async function partnerLogout(): Promise<void> {
   await signOut();
+}
+
+/* Shared-till switch (migration_042): an attendant handing the phone to
+ * the next attendant must not leave their name on the next person's
+ * scans. The switch button signs out and flags the login page to open
+ * on the Attendant tab. */
+const LOGIN_MODE_KEY = "washsmart_login_mode";
+
+export function markAttendantLoginMode(): void {
+  if (!isBrowser()) return;
+  try {
+    window.sessionStorage.setItem(LOGIN_MODE_KEY, "attendant");
+  } catch {
+    /* ignore */
+  }
+}
+
+export function takeLoginModeHint(): "attendant" | null {
+  if (!isBrowser()) return null;
+  try {
+    const v = window.sessionStorage.getItem(LOGIN_MODE_KEY);
+    window.sessionStorage.removeItem(LOGIN_MODE_KEY);
+    return v === "attendant" ? "attendant" : null;
+  } catch {
+    return null;
+  }
 }
 
 /* The stored partner id is only a hint. The session is real only when
@@ -2016,26 +2150,97 @@ async function partnerSessionOwned(
   return !!data && (data as any).user_id === userId;
 }
 
-export async function currentPartnerSession(): Promise<Partner | undefined> {
+/* Attendant twin of partnerSessionOwned: the stored staff id must be an
+ * ACTIVE attendant of this partner whose linked auth user is the
+ * signed-in user. Deactivating an attendant in the Staff page therefore
+ * kills their stored session at the next check, even before tokens
+ * expire. RLS lets an attendant read exactly their own staff row. */
+async function staffSessionValid(
+  stored: StoredPartnerSession,
+  userId: string,
+  strict: boolean
+): Promise<boolean> {
+  if (!stored.staffId) return false;
+  const { data, error } = await getSupabase()
+    .from("partner_staff")
+    .select("id")
+    .eq("id", stored.staffId)
+    .eq("partner_id", stored.id)
+    .eq("user_id", userId)
+    .eq("active", true)
+    .maybeSingle();
+  if (error) {
+    if (strict) throw error;
+    return false;
+  }
+  return !!data;
+}
+
+async function partnerSessionValid(
+  stored: StoredPartnerSession,
+  userId: string,
+  strict: boolean
+): Promise<boolean> {
+  return stored.role === "attendant"
+    ? staffSessionValid(stored, userId, strict)
+    : partnerSessionOwned(stored.id, userId, strict);
+}
+
+/** Full session context (partner + role) for shells and role-aware
+ * pages. Attendants get the public directory view of the partner (the
+ * base row — money fields included — is owner-only at the DB level);
+ * owners get their full record. */
+async function partnerSessionContext(
+  strict: boolean
+): Promise<PartnerSessionContext | undefined> {
   if (!isBrowser()) return undefined;
+  const stored = readStoredPartnerSession();
+  if (!stored) return undefined;
+  const {
+    data: { session },
+  } = await getSupabase().auth.getSession();
+  if (!session) {
+    clearStoredPartnerSession();
+    return undefined;
+  }
+  if (!(await partnerSessionValid(stored, session.user.id, strict))) {
+    clearStoredPartnerSession();
+    return undefined;
+  }
+  const partner =
+    stored.role === "attendant"
+      ? await getPartnerPublic(stored.id)
+      : await getPartner(stored.id);
+  if (!partner) return undefined;
+  return {
+    partner,
+    role: stored.role,
+    staffId: stored.staffId,
+    staffName: stored.staffName,
+  };
+}
+
+export async function currentPartnerSessionContext(): Promise<
+  PartnerSessionContext | undefined
+> {
   try {
-    const id = window.localStorage.getItem(PARTNER_SESSION_KEY);
-    if (!id) return undefined;
-    const {
-      data: { session },
-    } = await getSupabase().auth.getSession();
-    if (!session) {
-      window.localStorage.removeItem(PARTNER_SESSION_KEY);
-      return undefined;
-    }
-    if (!(await partnerSessionOwned(id, session.user.id, false))) {
-      window.localStorage.removeItem(PARTNER_SESSION_KEY);
-      return undefined;
-    }
-    return getPartner(id);
+    return await partnerSessionContext(false);
   } catch {
     return undefined;
   }
+}
+
+/* Strict variant for shell gates: THROWS on DB/network errors so the
+ * caller can distinguish a transient failure from logged-out and avoid
+ * bouncing a logged-in partner to the login page on a blip. */
+export async function currentPartnerSessionContextStrict(): Promise<
+  PartnerSessionContext | undefined
+> {
+  return partnerSessionContext(true);
+}
+
+export async function currentPartnerSession(): Promise<Partner | undefined> {
+  return (await currentPartnerSessionContext())?.partner;
 }
 
 /* Strict variant for shell gates: returns undefined only when there is
@@ -2045,21 +2250,125 @@ export async function currentPartnerSession(): Promise<Partner | undefined> {
 export async function currentPartnerSessionStrict(): Promise<
   Partner | undefined
 > {
-  if (!isBrowser()) return undefined;
-  const id = window.localStorage.getItem(PARTNER_SESSION_KEY);
-  if (!id) return undefined;
+  return (await currentPartnerSessionContextStrict())?.partner;
+}
+
+/* ---------------- partner staff (attendants) ---------------- */
+
+export interface PartnerStaffMember {
+  id: string;
+  name: string;
+  phone: string | null;
+  active: boolean;
+  createdAt: string;
+}
+
+/** The owner's staff list. RLS scopes the read to the owner's own
+ * partner; writes go through /api/partner/staff (service role). */
+export async function listPartnerStaff(
+  partnerId: string
+): Promise<PartnerStaffMember[]> {
+  const { data, error } = await getSupabase()
+    .from("partner_staff")
+    .select("id,name,phone,active,created_at")
+    .eq("partner_id", partnerId)
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return ((data ?? []) as any[]).map((r) => ({
+    id: r.id,
+    name: r.name,
+    phone: r.phone ?? null,
+    active: !!r.active,
+    createdAt: r.created_at,
+  }));
+}
+
+async function staffApi(
+  method: "POST" | "PATCH",
+  body: Record<string, unknown>
+): Promise<any> {
   const {
     data: { session },
   } = await getSupabase().auth.getSession();
-  if (!session) {
-    window.localStorage.removeItem(PARTNER_SESSION_KEY);
-    return undefined;
+  if (!session) throw new Error("Not signed in.");
+  const res = await fetch("/api/partner/staff", {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${session.access_token}`,
+    },
+    body: JSON.stringify(body),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json?.ok)
+    throw new Error(json?.error ?? "Staff update failed. Try again.");
+  return json;
+}
+
+export async function createPartnerStaff(
+  name: string,
+  phone: string,
+  pin: string
+): Promise<PartnerStaffMember> {
+  const json = await staffApi("POST", { name, phone, pin });
+  const s = json.staff;
+  return {
+    id: s.id,
+    name: s.name,
+    phone: s.phone ?? null,
+    active: !!s.active,
+    createdAt: s.created_at,
+  };
+}
+
+export async function updatePartnerStaff(
+  staffId: string,
+  action: "deactivate" | "reactivate" | "reset-pin",
+  pin?: string
+): Promise<void> {
+  await staffApi("PATCH", { staffId, action, pin });
+}
+
+export interface StaffWashToday {
+  id: string;
+  type: string;
+  at: string;
+  subscriberName: string;
+}
+
+/** The signed-in attendant's own washes today — the ONLY history an
+ * attendant can read (migration_042 RPC; no amounts exist in it). */
+export async function staffMyWashesToday(): Promise<StaffWashToday[]> {
+  const { data, error } = await getSupabase().rpc("staff_my_washes_today");
+  if (error) throw error;
+  return ((data ?? []) as any[]).map((r) => ({
+    id: r.wash_id,
+    type: r.type,
+    at: r.redeemed_at,
+    subscriberName: r.subscriber_name ?? "Subscriber",
+  }));
+}
+
+/** Per-attendant wash counts for the owner's Staff page, computed from
+ * the partner's own transactions (owner-readable via RLS). */
+export async function partnerStaffWashCounts(
+  partnerId: string
+): Promise<Record<string, { today: number; total: number }>> {
+  const { data, error } = await getSupabase()
+    .from("wash_transactions")
+    .select("scanned_by_staff_id,redeemed_at")
+    .eq("partner_id", partnerId)
+    .not("scanned_by_staff_id", "is", null);
+  if (error) throw error;
+  const today = new Date().toDateString();
+  const out: Record<string, { today: number; total: number }> = {};
+  for (const r of (data ?? []) as any[]) {
+    const k = r.scanned_by_staff_id as string;
+    out[k] ??= { today: 0, total: 0 };
+    out[k].total += 1;
+    if (new Date(r.redeemed_at).toDateString() === today) out[k].today += 1;
   }
-  if (!(await partnerSessionOwned(id, session.user.id, true))) {
-    window.localStorage.removeItem(PARTNER_SESSION_KEY);
-    return undefined;
-  }
-  return getPartner(id);
+  return out;
 }
 
 /* ---------------- refer-a-friend ----------------

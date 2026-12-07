@@ -89,6 +89,11 @@ export default function PartnerHistoryPage() {
                 <p className="text-sm text-gray-400">
                   {t.type} · {fmtDate(t.at)}
                 </p>
+                {t.scannedByName && (
+                  <p className="text-xs text-gray-500">
+                    Scanned by {t.scannedByName}
+                  </p>
+                )}
               </div>
               <div className="flex shrink-0 items-center gap-3 text-right">
                 <div>

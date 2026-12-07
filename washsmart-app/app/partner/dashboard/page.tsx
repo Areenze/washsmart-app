@@ -7,16 +7,117 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   currentPartnerSession,
+  currentPartnerSessionContext,
   fmtDate,
   fmtNaira,
   getPendingSettlement,
   listPartnerTransactions,
   partnerStats,
+  staffMyWashesToday,
   type PartnerStats,
+  type StaffWashToday,
 } from "@/lib/db/store";
 import type { Partner, WashTransaction } from "@/lib/db/types";
 
 export default function PartnerDashboard() {
+  const [role, setRole] = useState<"owner" | "attendant" | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      const ctx = await currentPartnerSessionContext();
+      if (ctx) setRole(ctx.role);
+    })();
+  }, []);
+
+  if (role === null) {
+    return <p className="py-8 text-gray-400">Loading…</p>;
+  }
+  return role === "attendant" ? <AttendantDashboard /> : <OwnerDashboard />;
+}
+
+/* Attendant home (migration_042): no money anywhere — just today's own
+ * wash count, the scan button, and their most recent washes. */
+function AttendantDashboard() {
+  const [partner, setPartner] = useState<Partner | null>(null);
+  const [staffName, setStaffName] = useState("");
+  const [washes, setWashes] = useState<StaffWashToday[] | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      const ctx = await currentPartnerSessionContext();
+      if (!ctx) return;
+      setPartner(ctx.partner);
+      setStaffName(ctx.staffName ?? "Attendant");
+      setWashes(await staffMyWashesToday().catch(() => []));
+    })();
+  }, []);
+
+  if (!partner || washes === null) {
+    return <p className="py-8 text-gray-400">Loading…</p>;
+  }
+
+  return (
+    <section className="py-8">
+      <p className="text-sm text-gray-400">CAR WASH ATTENDANT</p>
+      <h1 className="mt-1 text-3xl font-bold">Welcome, {staffName}</h1>
+      <p className="text-gray-400">
+        {partner.name} · {partner.location}
+      </p>
+
+      <div className="mt-6 rounded-2xl bg-[#101010] p-5 text-white">
+        <p className="text-xs font-semibold uppercase tracking-wide text-white/60">
+          Washes you have scanned today
+        </p>
+        <p className="mt-1 text-4xl font-bold">{washes.length}</p>
+      </div>
+
+      <Link
+        href="/partner/scan"
+        className="mt-4 block w-full rounded-xl bg-[#f5f5f5] py-4 text-center text-lg font-bold text-[#0a0a0a]"
+      >
+        📷 SCAN CUSTOMER QR
+      </Link>
+
+      <div className="mt-6 rounded-2xl bg-[#151515] p-6">
+        <h2 className="text-xl font-bold">Your recent washes</h2>
+        {washes.length === 0 ? (
+          <p className="mt-3 text-sm text-gray-400">
+            No washes yet today — scan your first customer QR above.
+          </p>
+        ) : (
+          <div className="mt-4 space-y-3">
+            {washes.slice(0, 5).map((t) => (
+              <div
+                key={t.id}
+                className="flex items-center gap-3 border-b pb-3 last:border-0"
+              >
+                <div className="h-3 w-3 shrink-0 rounded-full bg-[#ffffff]" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold">
+                    Wash confirmed — {t.subscriberName}
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    {t.type} · {fmtDate(t.at)}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {washes.length > 0 && (
+          <Link
+            href="/partner/my-washes"
+            className="mt-4 inline-block text-sm font-semibold text-[#ffffff]"
+          >
+            See all of today's washes →
+          </Link>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function OwnerDashboard() {
   const [partner, setPartner] = useState<Partner | null>(null);
   const [stats, setStats] = useState<PartnerStats | null>(null);
   const [recent, setRecent] = useState<WashTransaction[]>([]);

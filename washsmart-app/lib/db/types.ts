@@ -187,6 +187,11 @@ export interface WashTransaction {
   at: string; // ISO
   /** per-wash partner payout estimate (₦) */
   payout: number;
+  /** Attendant who scanned the wash (migration_042); null when the
+   * partner owner scanned it themselves. Name is a snapshot — the
+   * attendant may later be renamed or removed. */
+  scannedByName?: string | null;
+  scannedByStaffId?: string | null;
 }
 
 export interface Payment {

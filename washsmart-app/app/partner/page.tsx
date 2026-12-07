@@ -1,8 +1,9 @@
 "use client";
 
 /* /partner — Partner App login.
- * Sign in with your Partner ID, email or phone number,
- * plus the partner password. */
+ * Owners sign in with Partner ID, email or phone number + password.
+ * Attendants (migration_042) sign in with the Partner ID + the PIN
+ * their owner gave them — their app shows scanning only, never money. */
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -13,14 +14,18 @@ import {
   currentPartnerSession,
   listApprovedPartners,
   partnerLogin,
+  staffLogin,
+  takeLoginModeHint,
 } from "@/lib/db/store";
 import type { Partner } from "@/lib/db/types";
 
 export default function PartnerLogin() {
   const router = useRouter();
   const [partners, setPartners] = useState<Partner[]>([]);
+  const [mode, setMode] = useState<"owner" | "attendant">("owner");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [pin, setPin] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -31,6 +36,8 @@ export default function PartnerLogin() {
         router.replace("/partner/dashboard");
         return;
       }
+      // Arriving via "Switch attendant" opens the Attendant tab directly.
+      if (takeLoginModeHint() === "attendant") setMode("attendant");
       setPartners(await listApprovedPartners());
     })();
   }, [router]);
@@ -43,6 +50,21 @@ export default function PartnerLogin() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (mode === "attendant") {
+      if (!identifier.trim() || !pin) {
+        setError("Enter the Partner ID and your PIN to continue.");
+        return;
+      }
+      setBusy(true);
+      const res = await staffLogin(identifier, pin);
+      setBusy(false);
+      if (res.ok) {
+        router.push("/partner/dashboard");
+        return;
+      }
+      setError(res.error);
+      return;
+    }
     if (!identifier.trim() || !password) {
       setError("Enter your Partner ID, email or phone number and password to continue.");
       return;
@@ -80,7 +102,9 @@ export default function PartnerLogin() {
           <p className="text-sm text-white/60">WASHSMART PARTNER APP</p>
           <h1 className="mt-2 text-3xl font-bold">Partner Login</h1>
           <p className="mt-2 text-sm text-white/70">
-            Sign in with your Partner ID, email or phone number and password.
+            {mode === "owner"
+              ? "Sign in with your Partner ID, email or phone number and password."
+              : "Attendants: sign in with the Partner ID and the PIN your owner gave you."}
           </p>
         </div>
 
@@ -88,43 +112,98 @@ export default function PartnerLogin() {
           onSubmit={submit}
           className="mt-6 rounded-3xl bg-[#151515] p-6 shadow-sm md:p-8"
         >
-          <label className="block text-sm font-bold" htmlFor="partner-id">
-            Partner ID, email or phone number
+          <div className="flex rounded-full bg-[#0a0a0a] p-1 text-sm font-bold">
+            {(
+              [
+                ["owner", "Owner"],
+                ["attendant", "Attendant"],
+              ] as const
+            ).map(([m, label]) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => {
+                  setMode(m);
+                  setError(null);
+                }}
+                className={`flex-1 rounded-full px-4 py-2 ${
+                  mode === m ? "bg-[#f5f5f5] text-[#0a0a0a]" : "text-gray-400"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <label className="mt-5 block text-sm font-bold" htmlFor="partner-id">
+            {mode === "owner"
+              ? "Partner ID, email or phone number"
+              : "Partner ID"}
           </label>
           <input
             id="partner-id"
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
-            placeholder="e.g. WS-2026-0001, you@example.com or 0803 123 4567"
+            placeholder={
+              mode === "owner"
+                ? "e.g. WS-2026-0001, you@example.com or 0803 123 4567"
+                : "e.g. WS-2026-0001"
+            }
             autoComplete="username"
             className="mt-2 w-full rounded-xl border border-white/10 px-4 py-3 text-sm outline-none focus:border-[#ffffff]"
           />
           <p className="mt-1 text-xs text-gray-500">
-            Your Partner ID was issued when your application was approved —
-            or use the email or phone number on your account.
+            {mode === "owner"
+              ? "Your Partner ID was issued when your application was approved — or use the email or phone number on your account."
+              : "The car wash's Partner ID — tap your car wash below to fill it in."}
           </p>
 
-          <label className="mt-5 block text-sm font-bold" htmlFor="password">
-            Password
-          </label>
-          <div className="relative">
-            <input
-              id="password"
-              type={showPassword ? "text" : "password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Your partner password"
-              autoComplete="current-password"
-              className="mt-2 w-full rounded-xl border border-white/10 px-4 py-3 pr-16 text-sm outline-none focus:border-[#ffffff]"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((s) => !s)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 pt-2 text-xs font-bold text-[#ffffff]"
-            >
-              {showPassword ? "Hide" : "Show"}
-            </button>
-          </div>
+          {mode === "owner" ? (
+            <>
+              <label className="mt-5 block text-sm font-bold" htmlFor="password">
+                Password
+              </label>
+              <div className="relative">
+                <input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Your partner password"
+                  autoComplete="current-password"
+                  className="mt-2 w-full rounded-xl border border-white/10 px-4 py-3 pr-16 text-sm outline-none focus:border-[#ffffff]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((s) => !s)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 pt-2 text-xs font-bold text-[#ffffff]"
+                >
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <label className="mt-5 block text-sm font-bold" htmlFor="pin">
+                Your PIN
+              </label>
+              <input
+                id="pin"
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                value={pin}
+                onChange={(e) =>
+                  setPin(e.target.value.replace(/\D/g, "").slice(0, 6))
+                }
+                placeholder="4–6 digit PIN from your owner"
+                className="mt-2 w-full rounded-xl border border-white/10 px-4 py-3 text-sm outline-none focus:border-[#ffffff]"
+              />
+              <p className="mt-1 text-xs text-gray-500">
+                Forgot your PIN? Your owner can reset it from their Staff page.
+              </p>
+            </>
+          )}
 
           {error && (
             <p className="mt-4 rounded-xl bg-red-500/10 p-3 text-sm font-semibold text-red-300">
@@ -140,14 +219,16 @@ export default function PartnerLogin() {
             {busy ? "Signing in…" : "Sign In"}
           </button>
 
-          <p className="mt-3 text-center text-sm">
-            <Link
-              href="/partner/forgot-password"
-              className="font-bold text-[#ffffff]"
-            >
-              Forgot password?
-            </Link>
-          </p>
+          {mode === "owner" && (
+            <p className="mt-3 text-center text-sm">
+              <Link
+                href="/partner/forgot-password"
+                className="font-bold text-[#ffffff]"
+              >
+                Forgot password?
+              </Link>
+            </p>
+          )}
         </form>
 
         <div className="mt-6">
@@ -159,15 +240,21 @@ export default function PartnerLogin() {
             🔑 Approved partners — tap to fill your Partner ID
           </p>
           <p className="mt-1 text-xs text-gray-400">
-            Your password was issued privately when your application was
-            approved.{" "}
-            <Link
-              href="/partner/forgot-password"
-              className="font-bold text-[#ffffff]"
-            >
-              Reset it here
-            </Link>{" "}
-            if you need a new one.
+            {mode === "owner" ? (
+              <>
+                Your password was issued privately when your application was
+                approved.{" "}
+                <Link
+                  href="/partner/forgot-password"
+                  className="font-bold text-[#ffffff]"
+                >
+                  Reset it here
+                </Link>{" "}
+                if you need a new one.
+              </>
+            ) : (
+              "Your PIN was given to you by the car wash owner. Ask them to reset it if you have forgotten it."
+            )}
           </p>
           <div className="mt-4 space-y-2">
             {partners.map((p) => (

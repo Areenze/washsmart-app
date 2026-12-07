@@ -55,6 +55,9 @@ export default function PartnerWashDetailPage() {
     ["Transaction ID", tx.id],
     ["Subscriber", tx.subscriberName],
     ["Partner", tx.partnerName],
+    ...(tx.scannedByName
+      ? [["Scanned by", tx.scannedByName] as [string, string]]
+      : []),
     ["Date / time", fmtDate(tx.at)],
     ["Service", tx.type],
     ["Credit deducted", "1 wash"],

@@ -53,10 +53,13 @@ export interface DashboardStats {
 async function nonSubscriberIds(
   db: ReturnType<typeof getSupabase>
 ): Promise<Set<string>> {
-  const [partners, agents, staff] = await Promise.all([
+  const [partners, agents, staff, attendants] = await Promise.all([
     db.from("partners").select("user_id").not("user_id", "is", null),
     db.from("agents").select("user_id").not("user_id", "is", null),
     db.from("profiles").select("id").eq("is_admin", true),
+    // Partner attendants (migration_042) hold auth accounts too — they
+    // are partner staff, never subscribers.
+    db.from("partner_staff").select("user_id").not("user_id", "is", null),
   ]);
   const ids = new Set<string>();
   for (const r of (partners.data ?? []) as any[])
@@ -64,6 +67,8 @@ async function nonSubscriberIds(
   for (const r of (agents.data ?? []) as any[])
     if (r.user_id) ids.add(r.user_id as string);
   for (const r of (staff.data ?? []) as any[]) ids.add(r.id as string);
+  for (const r of (attendants.data ?? []) as any[])
+    if (r.user_id) ids.add(r.user_id as string);
   return ids;
 }
 
