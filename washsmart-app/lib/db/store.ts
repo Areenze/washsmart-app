@@ -1123,6 +1123,33 @@ export async function getMyCarLimit(): Promise<number> {
   return 4;
 }
 
+export interface VehicleSwapStatus {
+  carLimit: number;
+  additionsUsed: number;
+  /** Inserts still available this cycle (plan slots + 2 swaps). */
+  swapsLeft: number;
+  /** When the current cycle ends (null = no live pack). */
+  cycleEndsAt: string | null;
+}
+
+/**
+ * Swap-budget state for the live pack (migration_049): within a
+ * cycle, total car additions may not exceed the plan's car limit + 2.
+ * Returns null when the RPC isn't available yet.
+ */
+export async function getVehicleSwapStatus(): Promise<VehicleSwapStatus | null> {
+  const sb = getSupabase();
+  const { data, error } = await sb.rpc("vehicle_swap_status");
+  if (error || !data || (data as any[]).length === 0) return null;
+  const r = (data as any[])[0];
+  return {
+    carLimit: r.car_limit,
+    additionsUsed: r.additions_used,
+    swapsLeft: r.swaps_left,
+    cycleEndsAt: r.cycle_ends_at ?? null,
+  };
+}
+
 /** Bonus washes the subscriber earns per referred friend (tier perk). */
 export async function getMyReferralBonus(): Promise<number> {
   const summary = await getWashSummary();
@@ -1164,6 +1191,22 @@ export async function saveVehicles(v: Vehicle[]): Promise<void> {
   const toDelete = existingRows
     .filter((r) => !keepIds.has(r.id as string))
     .map((r) => r.id as string);
+  const freshCount = v.filter((x) => !existingIds.has(x.id)).length;
+  // Swap budget pre-check (migration_049): if this save adds cars
+  // beyond the cycle budget, fail BEFORE deleting anything — otherwise
+  // a remove+add save could delete the old car and then be refused.
+  if (freshCount > 0) {
+    const swap = await getVehicleSwapStatus().catch(() => null);
+    if (
+      swap &&
+      swap.cycleEndsAt &&
+      swap.additionsUsed + freshCount > swap.carLimit + 2
+    ) {
+      throw new Error(
+        "You've used your 2 car changes for this cycle. Car changes reset when your pack renews."
+      );
+    }
+  }
   if (toDelete.length > 0) {
     const { error } = await sb.from("vehicles").delete().in("id", toDelete);
     if (error) throw error;
@@ -1195,6 +1238,11 @@ export async function saveVehicles(v: Vehicle[]): Promise<void> {
       if ((error.message ?? "").includes("CAR_LIMIT")) {
         throw new Error(
           "Your current plan covers fewer cars than this. Remove a car or upgrade your plan to add more."
+        );
+      }
+      if ((error.message ?? "").includes("SWAP_LIMIT")) {
+        throw new Error(
+          "You've used your 2 car changes for this cycle. Car changes reset when your pack renews."
         );
       }
       throw error;

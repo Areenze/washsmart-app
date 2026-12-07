@@ -18,8 +18,10 @@ import {
   getMySubscription,
   getProfile,
   getVehicles,
+  getVehicleSwapStatus,
   saveProfile,
   saveVehicles,
+  type VehicleSwapStatus,
 } from "@/lib/db/store";
 import { getSupabase } from "@/lib/db/supabase";
 import { normalizePhone, isValidPhone, PHONE_ERROR } from "@/lib/phone";
@@ -45,6 +47,7 @@ export default function ProfilePage() {
   const [emailVerified, setEmailVerified] = useState<boolean | null>(null);
   const [emailNote, setEmailNote] = useState<string | null>(null);
   const [carLimit, setCarLimit] = useState(4);
+  const [swapStatus, setSwapStatus] = useState<VehicleSwapStatus | null>(null);
   const [vehicleError, setVehicleError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -55,6 +58,7 @@ export default function ProfilePage() {
       setVehicles(await getVehicles());
       setSubscription(await getMySubscription());
       setCarLimit(await getMyCarLimit().catch(() => 4));
+      setSwapStatus(await getVehicleSwapStatus().catch(() => null));
       // Error-aware admin check: a failed check keeps the previous value so
       // a network blip never hides the admin entry point.
       try {
@@ -282,6 +286,21 @@ export default function ProfilePage() {
           {vehicles.length >= carLimit &&
             " Upgrade your plan to register more."}
         </p>
+        {swapStatus?.cycleEndsAt &&
+          (() => {
+            const unfilled = Math.max(0, carLimit - vehicles.length);
+            const changesLeft = Math.max(
+              0,
+              Math.min(2, swapStatus.swapsLeft - unfilled)
+            );
+            return (
+              <p className="mt-1 text-sm text-gray-400">
+                You can change cars up to 2 times per cycle · {changesLeft}{" "}
+                change{changesLeft === 1 ? "" : "s"} left, resets{" "}
+                {fmtDate(swapStatus.cycleEndsAt)}.
+              </p>
+            );
+          })()}
         {vehicleError && (
           <p className="mt-3 text-sm text-red-400">{vehicleError}</p>
         )}

@@ -177,6 +177,15 @@ create table if not exists vehicles (
 );
 create index if not exists idx_vehicles_owner on vehicles (owner_id);
 
+-- Append-only log of vehicle additions (migration_049) — the swap
+-- budget counts inserts per pack cycle, including cars later deleted.
+create table if not exists vehicle_additions (
+  id         uuid primary key default gen_random_uuid(),
+  owner_id   uuid not null references profiles (id) on delete cascade,
+  vehicle_id uuid,
+  created_at timestamptz not null default now()
+);
+
 -- ---------- subscriptions ----------
 create table if not exists subscriptions (
   id                uuid primary key default gen_random_uuid(),
