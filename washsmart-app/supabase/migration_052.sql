@@ -391,6 +391,7 @@ declare
   v_washes  int;
   v_fee     int;
   v_id      text;
+  v_ids     uuid[];
 begin
   if not public.is_admin() then
     raise exception 'admin only';
@@ -403,9 +404,12 @@ begin
   -- can never generate two settlements over the same entries.
   perform pg_advisory_xact_lock(hashtext('generate_settlement:' || p_partner_id));
 
-  -- Claim this window's pending entries, locked until commit.
-  select coalesce(sum(amount), 0), count(*)
-    into v_gross, v_washes
+  -- Claim this window's pending entries, locked until commit. The
+  -- exact claimed IDs are captured so the stamp below hits precisely
+  -- this set — a wash redeemed mid-generation can never be stamped
+  -- into a settlement whose totals exclude it.
+  select coalesce(sum(amount), 0), count(*), array_agg(id)
+    into v_gross, v_washes, v_ids
     from (
       select id, amount
         from ledger_entries
@@ -430,14 +434,11 @@ begin
     (v_id, p_partner_id, p_period_label, p_start, p_end, v_washes,
      v_gross::int, v_fee, 0, (v_gross - v_fee)::int, 'pending', p_settle_date);
 
-  -- The same locked set: stamp the link the partner statement reads.
+  -- Stamp exactly the claimed set with the link the partner
+  -- statement reads.
   update ledger_entries
      set status = 'settled', settlement_id = v_id
-   where partner_id = p_partner_id
-     and kind = 'wash_earning'
-     and status = 'pending_settlement'
-     and created_at >= p_start
-     and created_at <  p_end;
+   where id = any(v_ids);
 
   insert into admin_audit_log (admin_id, action, entity, entity_id, detail)
   values (auth.uid(), 'settlement.generate', 'settlement', v_id,
