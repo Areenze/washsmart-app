@@ -1,7 +1,14 @@
 /* GET /api/banks — Nigerian bank list (name + code) from Paystack,
  * for the partner application's Settlement step. The secret key stays
  * server-side; the list itself is public reference data. Cached for a
- * day — banks change rarely. */
+ * day — banks change rarely.
+ *
+ * Also issues the short-lived wizard token cookie (lib/bank-guard)
+ * that /api/banks/resolve requires from anonymous wizard users (W-M2).
+ */
+
+import { NextResponse } from "next/server";
+import { bankCookieHeader, issueBankToken } from "@/lib/bank-guard";
 
 export async function GET() {
   const secret = process.env.PAYSTACK_SECRET_KEY;
@@ -30,7 +37,10 @@ export async function GET() {
       .filter((b) => b.active !== false)
       .map((b) => ({ name: String(b.name), code: String(b.code) }))
       .sort((a, b) => a.name.localeCompare(b.name));
-    return Response.json({ ok: true, banks });
+    const out = NextResponse.json({ ok: true, banks });
+    const token = issueBankToken();
+    if (token) out.headers.append("Set-Cookie", bankCookieHeader(token));
+    return out;
   } catch {
     return Response.json(
       { ok: false, error: "Could not load the bank list." },

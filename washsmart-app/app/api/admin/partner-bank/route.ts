@@ -9,8 +9,11 @@
  * their own bank via the API (a settlement must never be quietly
  * diverted), while service-role and admin writes pass. Used for
  * partners approved before the application's Settlement step
- * existed, and for admin-verified bank changes. The admin page
- * writes the audit-log entry.
+ * existed, and for admin-verified bank changes.
+ *
+ * A-M3: the update itself runs through the admin_set_partner_bank
+ * RPC (migration_052), which writes the audit-log row in the SAME
+ * transaction — a bank change can no longer succeed unaudited.
  */
 
 import { createClient } from "@supabase/supabase-js";
@@ -99,16 +102,16 @@ export async function POST(request: Request) {
         { status: 404 }
       );
 
-    const { error } = await admin
-      .from("partners")
-      .update({
-        bank_name: bankName,
-        bank_code: bankCode || null,
-        bank_account_number: accountNumber,
-        bank_account_name: accountName,
-        bank_account_last4: accountNumber.slice(-4),
-      })
-      .eq("id", partner.id);
+    // Mutation + audit row in one transaction (A-M3). Runs as the
+    // signed-in admin (user-scoped client) so the audit row carries
+    // their identity and the RPC's is_admin() check applies.
+    const { error } = await sb.rpc("admin_set_partner_bank", {
+      p_partner_code: partnerId,
+      p_bank_code: bankCode,
+      p_bank_name: bankName,
+      p_account_number: accountNumber,
+      p_account_name: accountName,
+    });
     if (error) throw error;
 
     return Response.json({ ok: true });

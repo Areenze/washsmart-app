@@ -19,7 +19,6 @@ import {
   emptyChecklist,
   getInspection,
   inspectionScore,
-  logAdminAction,
   saveInspection,
   INSPECTION_ITEMS,
   type ChecklistEntry,
@@ -88,15 +87,8 @@ export default function ApplicationDetailPage() {
     try {
       if (kind === "approve") {
         const partnerId = await approveApplication(app.ref);
-        await logAdminAction(
-          "application.approve",
-          "partner_application",
-          app.ref,
-          `Approved ${app.business.carWashName} → partner ${partnerId}` +
-            (inspection?.status === "passed"
-              ? ` (inspection passed, score ${inspection.score}%)`
-              : " (NO passed inspection on file)")
-        ).catch(() => {});
+        // The audit row is written inside the approval RPC itself
+        // (A-M3) — no client-side log call to swallow or lose.
         // Automated partner welcome email + login creation. Awaited
         // (best-effort; errors swallowed) BEFORE navigating away — the
         // previous fire-and-forget version let router.push abort the
@@ -131,12 +123,7 @@ export default function ApplicationDetailPage() {
         router.push("/admin/applications");
       } else {
         await rejectApplication(app.ref);
-        await logAdminAction(
-          "application.reject",
-          "partner_application",
-          app.ref,
-          `Rejected ${app.business.carWashName}`
-        ).catch(() => {});
+        // Audit row written inside the rejection RPC (A-M3).
         router.push("/admin/applications");
       }
     } catch (e) {

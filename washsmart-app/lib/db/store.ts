@@ -48,6 +48,57 @@ export const TOKEN_TTL_MS = 300_000;
 /** WashSMART commission taken on partner gross at settlement (10%). */
 export const SETTLEMENT_FEE_RATE = 0.1;
 
+/** Page through a PostgREST query past the 1,000-row default cap
+ *  (bug S-M4 — money-path reads must never silently truncate). The
+ *  builder receives a [from, to] range and must apply .range(from, to)
+ *  with a stable ORDER BY. */
+export async function fetchAllRows<T>(
+  build: (from: number, to: number) => PromiseLike<{
+    data: T[] | null;
+    error: unknown;
+  }>
+): Promise<T[]> {
+  const PAGE = 1000;
+  const out: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await build(from, from + PAGE - 1);
+    if (error) throw error;
+    const rows = (data ?? []) as T[];
+    out.push(...rows);
+    if (rows.length < PAGE) break;
+  }
+  return out;
+}
+
+/** The twice-monthly settlement window a date falls in (S-M1):
+ *  washes redeemed 1st–15th are paid ~the 20th of the same month;
+ *  16th–month-end ~the 5th of the next. `end` is exclusive. */
+export interface SettlementWindow {
+  start: Date;
+  end: Date;
+  payDate: Date;
+  label: string; // e.g. "December 2026 (1–15)"
+}
+export function settlementWindowFor(d: Date): SettlementWindow {
+  const y = d.getFullYear();
+  const m = d.getMonth();
+  const month = d.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+  if (d.getDate() <= 15) {
+    return {
+      start: new Date(y, m, 1),
+      end: new Date(y, m, 16),
+      payDate: new Date(y, m, 20),
+      label: `${month} (1–15)`,
+    };
+  }
+  return {
+    start: new Date(y, m, 16),
+    end: new Date(y, m + 1, 1),
+    payDate: new Date(y, m + 1, 5),
+    label: `${month} (16–end of month)`,
+  };
+}
+
 const isBrowser = () => typeof window !== "undefined";
 
 /* ---------------- small pure helpers (unchanged) ---------------- */
@@ -843,23 +894,19 @@ export type ApplicationInput = Omit<
   "ref" | "status" | "submittedAt"
 >;
 
-function newAppRef(): string {
-  return `WS-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-}
-
 export async function submitApplication(
   input: ApplicationInput
 ): Promise<PartnerApplication> {
-  const sb = getSupabase();
-  // NOTE: no `.select()` after the insert — anonymous applicants have an
-  // INSERT policy but no SELECT policy on partner_applications, and
-  // INSERT...RETURNING is denied without it. We already know the ref
-  // (generated client-side), so build the result locally on success.
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const ref = newAppRef();
-    const { error } = await sb.from("partner_applications").insert({
-      ref,
-      status: "pending",
+  // Submission goes through the server route (W-M1/A-M2): the server
+  // re-resolves the bank account and derives bank_verified itself,
+  // normalises + validates the agent code, and issues the reference.
+  // The browser's `verified` flag is never trusted.
+  const agentCode =
+    input.agentCode.trim().toUpperCase().replace(/\s/g, "") || null;
+  const res = await fetch("/api/applications/submit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
       car_wash_name: input.business.carWashName,
       owner_name: input.business.ownerName,
       phone: input.business.phone,
@@ -877,67 +924,66 @@ export async function submitApplication(
       staff_count: Number(input.operations.staffCount) || null,
       services: input.services,
       other_service: input.otherService || null,
-      agent_code: input.agentCode.trim() || null,
+      agent_code: agentCode,
       cac_type: input.cacType || null,
       cac_number: input.cacNumber.trim() || null,
       bank_code: input.bank.bankCode || null,
       bank_name: input.bank.bankName || null,
       bank_account_number: input.bank.accountNumber || null,
       bank_account_name: input.bank.accountName.trim() || null,
-      bank_verified: input.bank.verified,
       business_photos: input.photos.business,
       location_photos: input.photos.location,
-    });
-    if (!error) {
-      return {
-        ref,
-        status: "pending",
-        submittedAt: new Date().toISOString(),
-        business: {
-          carWashName: input.business.carWashName,
-          ownerName: input.business.ownerName,
-          phone: input.business.phone,
-          whatsapp: input.business.whatsapp || "",
-          email: input.business.email,
-        },
-        location: {
-          address: input.location.address,
-          area: input.location.area,
-          lga: input.location.lga,
-          state: input.location.state,
-          gps: input.location.gps || "",
-        },
-        operations: {
-          openingHours: input.operations.openingHours || "",
-          openingTime: "",
-          closingTime: "",
-          washBays: input.operations.washBays || "",
-          dailyCapacity: input.operations.dailyCapacity || "",
-          yearsOperating: input.operations.yearsOperating || "",
-          staffCount: input.operations.staffCount || "",
-        },
-        services: input.services,
-        otherService: input.otherService || "",
-        agentCode: input.agentCode.trim() || "",
-        cacType: input.cacType || "",
-        cacNumber: input.cacNumber.trim() || "",
-        bank: {
-          bankCode: input.bank.bankCode,
-          bankName: input.bank.bankName,
-          accountNumber: input.bank.accountNumber,
-          accountName: input.bank.accountName,
-          verified: input.bank.verified,
-        },
-        photos: {
-          business: input.photos.business,
-          location: input.photos.location,
-        },
-      };
-    }
-    if (!String(error.message).includes("duplicate")) throw error;
-    // ref collision — retry with a fresh ref
+    }),
+  });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok || !out.ok) {
+    throw new Error(out.error ?? "Could not submit your application. Please try again.");
   }
-  throw new Error("Could not create application reference. Please try again.");
+  const ref = out.ref as string;
+  return {
+    ref,
+    status: "pending",
+    submittedAt: new Date().toISOString(),
+    business: {
+      carWashName: input.business.carWashName,
+      ownerName: input.business.ownerName,
+      phone: input.business.phone,
+      whatsapp: input.business.whatsapp || "",
+      email: input.business.email,
+    },
+    location: {
+      address: input.location.address,
+      area: input.location.area,
+      lga: input.location.lga,
+      state: input.location.state,
+      gps: input.location.gps || "",
+    },
+    operations: {
+      openingHours: input.operations.openingHours || "",
+      openingTime: "",
+      closingTime: "",
+      washBays: input.operations.washBays || "",
+      dailyCapacity: input.operations.dailyCapacity || "",
+      yearsOperating: input.operations.yearsOperating || "",
+      staffCount: input.operations.staffCount || "",
+    },
+    services: input.services,
+    otherService: input.otherService || "",
+    agentCode: agentCode ?? "",
+    cacType: input.cacType || "",
+    cacNumber: input.cacNumber.trim() || "",
+    bank: {
+      bankCode: input.bank.bankCode,
+      bankName: input.bank.bankName,
+      accountNumber: input.bank.accountNumber,
+      accountName: input.bank.accountName,
+      verified: Boolean(out.bankVerified),
+    },
+    photos: {
+      business: input.photos.business,
+      location: input.photos.location,
+    },
+  };
 }
 
 export async function listApplications(
@@ -987,7 +1033,9 @@ export async function getApplication(
 }
 
 export async function approveApplication(ref: string): Promise<string> {
-  const { data, error } = await getSupabase().rpc("approve_partner_application", {
+  // admin_approve_application wraps the approval RPC and writes the
+  // audit row in the same transaction (A-M3).
+  const { data, error } = await getSupabase().rpc("admin_approve_application", {
     p_ref: ref,
   });
   if (error) throw error;
@@ -995,10 +1043,11 @@ export async function approveApplication(ref: string): Promise<string> {
 }
 
 export async function rejectApplication(ref: string): Promise<void> {
-  const { error } = await getSupabase()
-    .from("partner_applications")
-    .update({ status: "rejected", reviewed_at: new Date().toISOString() })
-    .eq("ref", ref);
+  // RPC sets status + reviewed_by and writes the audit row atomically
+  // (A-M3).
+  const { error } = await getSupabase().rpc("admin_reject_application", {
+    p_ref: ref,
+  });
   if (error) throw error;
 }
 
@@ -1940,13 +1989,15 @@ export async function listWashHistory(): Promise<WashTransaction[]> {
 export async function listPartnerTransactions(
   partnerId: string
 ): Promise<WashTransaction[]> {
-  const { data, error } = await getSupabase()
-    .from("wash_transactions")
-    .select(TX_COLS)
-    .eq("partner_id", partnerId)
-    .order("redeemed_at", { ascending: false });
-  if (error) throw error;
-  return (data ?? []).map(mapWashTx);
+  const data = await fetchAllRows<any>((from, to) =>
+    getSupabase()
+      .from("wash_transactions")
+      .select(TX_COLS)
+      .eq("partner_id", partnerId)
+      .order("redeemed_at", { ascending: false })
+      .range(from, to)
+  );
+  return data.map(mapWashTx);
 }
 
 export interface PartnerStats {
@@ -2057,38 +2108,61 @@ export async function getSettlement(
 }
 
 /**
- * The live current cycle: this month's verified washes netted into the
- * pending payout. Not stored — recomputed from wash transactions every read.
+ * What's still owed to the partner: their UNSETTLED wash-earning
+ * ledger entries (bug S-M3 — the old version summed this month's wash
+ * transactions, so it never dropped after a settlement was generated
+ * and always promised the 5th). Entries are grouped by settlement
+ * window and the earliest open window is what this figure describes:
+ * its washes, its gross, and ITS pay date (20th for 1–15 washes, 5th
+ * of next month for 16–end washes).
  */
 export async function getPendingSettlement(
   partnerId: string
 ): Promise<PendingSettlement> {
   const partner = await getPartner(partnerId);
   const rate = partner?.settlementRateSaloon || 1700;
-  const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const txs = (await listPartnerTransactions(partnerId)).filter(
-    (t) => new Date(t.at) >= monthStart
+  const entries = await fetchAllRows<any>((from, to) =>
+    getSupabase()
+      .from("ledger_entries")
+      .select("amount,created_at")
+      .eq("partner_id", partnerId)
+      .eq("kind", "wash_earning")
+      .eq("status", "pending_settlement")
+      .order("created_at", { ascending: true })
+      .range(from, to)
   );
-  // Class rates (migration_047): each wash carries its own snapshotted
-  // payout — gross is the sum, never count × a flat rate.
-  const gross = txs.reduce((s, t) => s + (t.payout ?? 0), 0);
+  const nowWindow = settlementWindowFor(new Date());
+  if (entries.length === 0) {
+    return {
+      period: nowWindow.label.replace(/ \(.*\)$/, ""),
+      periodStart: nowWindow.start.toISOString(),
+      periodEnd: new Date(nowWindow.end.getTime() - 1).toISOString(),
+      washes: 0,
+      gross: 0,
+      washsmartFee: 0,
+      adjustments: 0,
+      payable: 0,
+      settlementDate: nowWindow.payDate.toISOString(),
+      rate,
+    };
+  }
+  const first = settlementWindowFor(new Date(entries[0].created_at));
+  const inWindow = entries.filter((e) => {
+    const t = new Date(e.created_at).getTime();
+    return t >= first.start.getTime() && t < first.end.getTime();
+  });
+  const gross = inWindow.reduce((s, e) => s + (Number(e.amount) || 0), 0);
   const washsmartFee = Math.round(gross * SETTLEMENT_FEE_RATE);
-  const periodEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-  const settlementDate = new Date(now.getFullYear(), now.getMonth() + 1, 5);
   return {
-    period: monthStart.toLocaleDateString("en-GB", {
-      month: "long",
-      year: "numeric",
-    }),
-    periodStart: monthStart.toISOString(),
-    periodEnd: periodEnd.toISOString(),
-    washes: txs.length,
+    period: first.label.replace(/ \(.*\)$/, ""),
+    periodStart: first.start.toISOString(),
+    periodEnd: new Date(first.end.getTime() - 1).toISOString(),
+    washes: inWindow.length,
     gross,
     washsmartFee,
     adjustments: 0,
     payable: gross - washsmartFee,
-    settlementDate: settlementDate.toISOString(),
+    settlementDate: first.payDate.toISOString(),
     rate,
   };
 }
@@ -2098,26 +2172,30 @@ export async function ledgerForSettlement(
   partnerId: string,
   ref: string
 ): Promise<LedgerEntry[]> {
-  const { data, error } = await getSupabase()
-    .from("ledger_entries")
-    .select("*")
-    .eq("partner_id", partnerId)
-    .or(`settlement_id.eq.${ref},ref.eq.${ref}`)
-    .order("created_at", { ascending: false });
-  if (error) throw error;
-  return (data ?? []).map(mapLedger);
+  const data = await fetchAllRows<any>((from, to) =>
+    getSupabase()
+      .from("ledger_entries")
+      .select("*")
+      .eq("partner_id", partnerId)
+      .or(`settlement_id.eq.${ref},ref.eq.${ref}`)
+      .order("created_at", { ascending: false })
+      .range(from, to)
+  );
+  return data.map(mapLedger);
 }
 
 /** This month's not-yet-settled earning lines, newest first. */
 export async function pendingLedger(partnerId: string): Promise<LedgerEntry[]> {
-  const { data, error } = await getSupabase()
-    .from("ledger_entries")
-    .select("*")
-    .eq("partner_id", partnerId)
-    .eq("status", "pending_settlement")
-    .order("created_at", { ascending: false });
-  if (error) throw error;
-  return (data ?? []).map(mapLedger);
+  const data = await fetchAllRows<any>((from, to) =>
+    getSupabase()
+      .from("ledger_entries")
+      .select("*")
+      .eq("partner_id", partnerId)
+      .eq("status", "pending_settlement")
+      .order("created_at", { ascending: false })
+      .range(from, to)
+  );
+  return data.map(mapLedger);
 }
 
 /** Lifetime totals across all closed settlements. */

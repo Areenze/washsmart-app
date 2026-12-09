@@ -1,8 +1,21 @@
-/* POST /api/banks/resolve — Paystack account-name resolution for the
- * partner application's Settlement step. The applicant picks their
- * bank and types the account number; Paystack returns the name on
- * the account so they can confirm it is theirs before submitting.
- * The secret key never leaves the server. */
+/* POST /api/banks/resolve — Paystack account-name resolution.
+ *
+ * Used by the partner application's Settlement step (applicant picks
+ * their bank, types the account number, Paystack returns the name on
+ * the account) and by the admin partner-bank editor. The secret key
+ * never leaves the server.
+ *
+ * W-M2: this endpoint is an account-name oracle on the company secret,
+ * so it is no longer anonymous — callers need a signed-in session or
+ * the wizard token cookie from GET /api/banks, and calls are rate
+ * limited per IP.
+ * W-M1: the response carries testMode — with a sk_test_ key Paystack
+ * resolves to a MOCK name, and callers must not treat that as a real
+ * verification.
+ */
+
+import { userClient } from "@/lib/api-auth";
+import { hasValidBankToken, rateLimited } from "@/lib/bank-guard";
 
 export async function POST(request: Request) {
   const secret = process.env.PAYSTACK_SECRET_KEY;
@@ -12,6 +25,23 @@ export async function POST(request: Request) {
       { status: 500 }
     );
   }
+  if (rateLimited(request, "banks-resolve", 20, 10 * 60 * 1000)) {
+    return Response.json(
+      { ok: false, error: "Too many verification attempts. Wait a few minutes and try again." },
+      { status: 429 }
+    );
+  }
+  const auth = await userClient(request);
+  if (!auth && !hasValidBankToken(request)) {
+    return Response.json(
+      {
+        ok: false,
+        error: "Verification session expired. Reload the form and try again.",
+      },
+      { status: 401 }
+    );
+  }
+
   let body: { accountNumber?: string; bankCode?: string };
   try {
     body = await request.json();
@@ -32,6 +62,7 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
+  const testMode = secret.startsWith("sk_test_");
   try {
     const url = `https://api.paystack.co/bank/resolve?account_number=${accountNumber}&bank_code=${encodeURIComponent(bankCode)}`;
     const res = await fetch(url, {
@@ -53,6 +84,7 @@ export async function POST(request: Request) {
       ok: true,
       accountName: String(json.data.account_name),
       accountNumber: String(json.data.account_number ?? accountNumber),
+      testMode,
     });
   } catch {
     return Response.json(

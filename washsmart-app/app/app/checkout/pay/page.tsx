@@ -16,6 +16,10 @@ import type { Plan } from "@/lib/db/types";
 
 const PAYSTACK_KEY = process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY ?? "";
 const TEST_MODE = PAYSTACK_KEY.startsWith("pk_test_");
+/* B1: the in-flight payment reference is kept here so that if the tab
+ * dies after the charge, re-opening checkout can finish activation
+ * (the webhook usually beats us to it — both paths are idempotent). */
+const PENDING_REF_KEY = "ws_pending_payment";
 
 declare global {
   interface Window {
@@ -75,7 +79,8 @@ function PayInner() {
         return;
       }
       const plans = await getPlans();
-      setPlan(plans.find((p) => p.id === planId) ?? plans[1] ?? plans[0]);
+      const foundPlan = plans.find((p) => p.id === planId) ?? plans[1] ?? plans[0];
+      setPlan(foundPlan);
       try {
         const prof = await getProfile();
         if (!prof) {
@@ -89,6 +94,21 @@ function PayInner() {
         return;
       }
       setPhase("ready");
+      // B1 recovery: a previous visit left a payment reference behind
+      // (tab closed mid-verification). If it was charged, verify now
+      // and finish activation; if it was never charged, verifyPayment
+      // quietly clears it (resume mode).
+      try {
+        const raw = sessionStorage.getItem(PENDING_REF_KEY);
+        if (raw) {
+          const pending = JSON.parse(raw) as { reference?: string; planId?: string };
+          if (pending.reference && pending.planId === foundPlan?.id) {
+            await verifyPayment(pending.reference, true, foundPlan.id);
+          } else {
+            sessionStorage.removeItem(PENDING_REF_KEY);
+          }
+        }
+      } catch { /* storage unavailable — webhook still covers us */ }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -114,8 +134,13 @@ function PayInner() {
     }
   };
 
-  const verifyPayment = async (reference: string) => {
-    if (!plan) return;
+  const verifyPayment = async (
+    reference: string,
+    resume = false,
+    planIdOverride?: string
+  ) => {
+    const activePlanId = planIdOverride ?? plan?.id;
+    if (!activePlanId) return;
     verifyingRef.current = true;
     setPhase("verifying");
     setError(null);
@@ -131,7 +156,7 @@ function PayInner() {
         },
         body: JSON.stringify({
           reference,
-          planId: plan.id,
+          planId: activePlanId,
           promoCode: promo ? promoInput.trim().toUpperCase() : undefined,
         }),
       });
@@ -139,10 +164,24 @@ function PayInner() {
       if (!res.ok || !json.ok) {
         throw new Error(json.error ?? "Payment verification failed.");
       }
+      try {
+        sessionStorage.removeItem(PENDING_REF_KEY);
+      } catch { /* private mode */ }
       const vs = await getVehicles().catch(() => []);
       router.replace(vs.length > 0 ? "/app" : "/app/onboarding?next=/app");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Payment verification failed.");
+      const message = e instanceof Error ? e.message : "Payment verification failed.";
+      if (resume && /not successful/i.test(message)) {
+        // Recovery probe for a payment that was never completed
+        // (popup abandoned before charging): not an error — just
+        // clear the stale reference and let them pay normally.
+        try {
+          sessionStorage.removeItem(PENDING_REF_KEY);
+        } catch { /* private mode */ }
+        setPhase("ready");
+        return;
+      }
+      setError(message);
       setPhase("error");
     } finally {
       verifyingRef.current = false;
@@ -206,12 +245,51 @@ function PayInner() {
       setPhase("error");
       return;
     }
-    const reference = `WS-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+    // B1/B2/P-M1: open the payment intent on the server FIRST. The
+    // server validates the promo, locks the expected amount, persists
+    // {reference, buyer, plan, promo} and returns an unguessable
+    // reference — the popup charges exactly that amount under that
+    // reference, and activation no longer depends on this tab
+    // surviving (the webhook can finish it).
+    let reference: string;
+    let amountKobo: number;
+    try {
+      const { data: sess } = await getSupabase().auth.getSession();
+      const token = sess.session?.access_token;
+      if (!token) throw new Error("Your session expired. Please log in again.");
+      const res = await fetch("/api/paystack/initiate", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          planId: plan.id,
+          promoCode: promo ? promoInput.trim().toUpperCase() : undefined,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error ?? "Could not start the payment. Please try again.");
+      }
+      reference = json.reference as string;
+      amountKobo = json.amountKobo as number;
+      try {
+        sessionStorage.setItem(
+          PENDING_REF_KEY,
+          JSON.stringify({ reference, planId: plan.id })
+        );
+      } catch { /* storage unavailable — webhook still covers us */ }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not start the payment. Please try again.");
+      setPhase("error");
+      return;
+    }
     try {
       const handler = window.PaystackPop.setup({
         key: PAYSTACK_KEY,
         email,
-        amount: Math.round(finalAmount * 100), // Paystack expects kobo
+        amount: amountKobo, // Paystack expects kobo — the server-locked amount
         currency: "NGN",
         ref: reference,
         metadata: { plan_id: plan.id, customer_name: name },

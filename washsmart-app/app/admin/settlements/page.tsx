@@ -77,10 +77,10 @@ export default function AdminSettlementsPage() {
     setDialog({
       kind: "generate",
       title: "Generate settlement",
-      body: `${a.partnerName}\n\n${a.washes} wash${a.washes === 1 ? "" : "es"} · ${ngn(a.gross)} gross − ${ngn(a.fee)} fee (10%) = ${ngn(a.payable)} payable.\n\nThis creates a pending settlement for approval. Recorded in the audit log.`,
+      body: `${a.partnerName}\nWindow: ${a.windowLabel} · pays ${fmtDate(a.payDate)}\n\n${a.washes} wash${a.washes === 1 ? "" : "es"} · ${ngn(a.gross)} gross − ${ngn(a.fee)} fee (10%) = ${ngn(a.payable)} payable.\n\nThis creates a pending settlement for approval. Recorded in the audit log.`,
       confirmLabel: "Generate",
       run: async () => {
-        const id = await adminGenerateSettlement(a.partnerId);
+        const id = await adminGenerateSettlement(a);
         setNotice(`Settlement ${id} created — now pending approval.`);
       },
     });
@@ -161,7 +161,7 @@ export default function AdminSettlementsPage() {
               <div className="mt-4 space-y-2">
                 {accruals.map((a) => (
                   <div
-                    key={a.partnerId}
+                    key={`${a.partnerId}|${a.windowStart}`}
                     className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#111a14] px-4 py-3"
                   >
                     <div className="text-sm">
@@ -172,6 +172,7 @@ export default function AdminSettlementsPage() {
                         {a.partnerName}
                       </Link>
                       <p className="text-gray-400">
+                        {a.windowLabel} · pays {fmtDate(a.payDate)} ·{" "}
                         {a.washes} wash{a.washes === 1 ? "" : "es"} ·{" "}
                         {ngn(a.gross)} − {ngn(a.fee)} fee ={" "}
                         <span className="font-bold text-[#e9f2ec]">

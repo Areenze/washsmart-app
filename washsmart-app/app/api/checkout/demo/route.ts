@@ -1,20 +1,25 @@
 /* POST /api/checkout/demo — demo-environment plan mint.
  *
- * Body: { planId }. Only works when payments are NOT configured on
- * the server (no PAYSTACK_SECRET_KEY): that is what "demo environment"
- * means, and the check is server-side so it cannot be spoofed from
- * the browser. In production the secret exists and this route refuses.
- * The mint runs through the service-role-only topup_subscription_for
- * RPC (migration_035).
+ * Body: { planId }. HARD-DISABLED (bug G-M4): a missing
+ * PAYSTACK_SECRET_KEY must never be the thing standing between the
+ * internet and free subscriptions. This route now refuses unless ALL
+ * of these hold: not a production build, the secret is absent, AND
+ * ALLOW_DEMO_CHECKOUT=1 is set explicitly (never set it in Vercel
+ * production). The mint runs through the service-role-only
+ * topup_subscription_for RPC (migration_035).
  */
 
 import { userClient } from "@/lib/api-auth";
 import { adminClient } from "@/lib/supabase-admin";
 
 export async function POST(request: Request) {
-  if (process.env.PAYSTACK_SECRET_KEY) {
+  if (
+    process.env.NODE_ENV === "production" ||
+    process.env.ALLOW_DEMO_CHECKOUT !== "1" ||
+    process.env.PAYSTACK_SECRET_KEY
+  ) {
     return Response.json(
-      { ok: false, error: "Demo minting is disabled when payments are configured." },
+      { ok: false, error: "Demo minting is disabled." },
       { status: 403 }
     );
   }

@@ -4,6 +4,11 @@
 
 import { getSupabase } from "./supabase";
 import { notifySoon } from "./notifications";
+import {
+  fetchAllRows,
+  settlementWindowFor,
+  type SettlementWindow,
+} from "./store";
 
 export const ngn = (n: number) => `₦${Math.round(n).toLocaleString("en-NG")}`;
 
@@ -825,30 +830,46 @@ export interface PendingAccrual {
   gross: number;
   fee: number;
   payable: number;
+  /** The settlement window these entries belong to (S-M1). */
+  windowStart: string; // ISO, inclusive
+  windowEnd: string; // ISO, exclusive
+  payDate: string; // ISO — 20th (1–15 window) or 5th next month (16–end)
+  windowLabel: string; // e.g. "December 2026 (1–15)"
 }
 
-/** Partners with wash earnings accrued but not yet in any settlement. */
+/** Partners with wash earnings accrued but not yet in any settlement,
+ *  grouped per partner AND per twice-monthly window (S-M1), paged
+ *  past the 1,000-row PostgREST cap (S-M4). */
 export async function adminPendingAccruals(): Promise<PendingAccrual[]> {
   const db = getSupabase();
-  const { data, error } = await db
-    .from("ledger_entries")
-    .select("partner_id,amount,partner:partners(name)")
-    .eq("kind", "wash_earning")
-    .eq("status", "pending_settlement");
-  if (error) throw error;
+  const data = await fetchAllRows<any>((from, to) =>
+    db
+      .from("ledger_entries")
+      .select("partner_id,amount,created_at,partner:partners(name)")
+      .eq("kind", "wash_earning")
+      .eq("status", "pending_settlement")
+      .order("created_at", { ascending: true })
+      .range(from, to)
+  );
   const m = new Map<string, PendingAccrual>();
-  for (const l of (data ?? []) as any[]) {
-    const a = m.get(l.partner_id) ?? {
+  for (const l of data) {
+    const w: SettlementWindow = settlementWindowFor(new Date(l.created_at));
+    const key = `${l.partner_id}|${w.start.toISOString()}`;
+    const a = m.get(key) ?? {
       partnerId: l.partner_id,
       partnerName: l.partner?.name ?? l.partner_id,
       washes: 0,
       gross: 0,
       fee: 0,
       payable: 0,
+      windowStart: w.start.toISOString(),
+      windowEnd: w.end.toISOString(),
+      payDate: w.payDate.toISOString(),
+      windowLabel: w.label,
     };
     a.washes += 1;
     a.gross += l.amount ?? 0;
-    m.set(l.partner_id, a);
+    m.set(key, a);
   }
   return [...m.values()].map((a) => {
     const fee = Math.round(a.gross * 0.1); // 10% WashSMART fee (configurable in Settings, phase 2)
@@ -857,66 +878,26 @@ export async function adminPendingAccruals(): Promise<PendingAccrual[]> {
 }
 
 /**
- * Close the current accrual window for a partner: create a pending
- * settlement from their pending_settlement ledger entries and move those
- * entries to 'settled' (tied to this settlement's period window).
+ * Generate one partner's settlement for ONE window. All the money
+ * movement happens inside the generate_settlement RPC (migration_052)
+ * in a single transaction: advisory lock per partner, the window's
+ * pending entries claimed FOR UPDATE, settlement inserted with a
+ * sequence ID, entries stamped with settlement_id, audit row written
+ * — no partial states, no double generation (S-M1/S-M2).
  */
 export async function adminGenerateSettlement(
-  partnerId: string
+  accrual: PendingAccrual
 ): Promise<string> {
   const db = getSupabase();
-  const accruals = await adminPendingAccruals();
-  const a = accruals.find((x) => x.partnerId === partnerId);
-  if (!a || a.washes === 0)
-    throw new Error("No pending wash earnings for this partner.");
-
-  const now = new Date();
-  const periodStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const periodEnd = now;
-  const period = now.toLocaleString("en-NG", {
-    month: "long",
-    year: "numeric",
-  });
-  const settleDate = new Date(now.getFullYear(), now.getMonth() + 1, 5);
-
-  const { count } = await db
-    .from("settlements")
-    .select("id", { count: "exact", head: true });
-  const id = `WS-SET-${String((count ?? 0) + 1).padStart(6, "0")}`;
-
-  const { error } = await db.from("settlements").insert({
-    id,
-    partner_id: partnerId,
-    period,
-    period_start: periodStart.toISOString(),
-    period_end: periodEnd.toISOString(),
-    washes: a.washes,
-    gross: a.gross,
-    washsmart_fee: a.fee,
-    adjustments: 0,
-    payable: a.payable,
-    status: "pending",
-    settlement_date: settleDate.toISOString(),
+  const { data, error } = await db.rpc("generate_settlement", {
+    p_partner_id: accrual.partnerId,
+    p_start: accrual.windowStart,
+    p_end: accrual.windowEnd,
+    p_settle_date: accrual.payDate,
+    p_period_label: accrual.windowLabel,
   });
   if (error) throw error;
-
-  // Move the accrued entries into this settlement (no double-counting).
-  const { error: ledgerError } = await db
-    .from("ledger_entries")
-    .update({ status: "settled" })
-    .eq("partner_id", partnerId)
-    .eq("kind", "wash_earning")
-    .eq("status", "pending_settlement")
-    .lte("created_at", periodEnd.toISOString());
-  if (ledgerError) throw ledgerError;
-
-  await logAdminAction(
-    "settlement.generate",
-    "settlement",
-    id,
-    `Generated ${a.partnerName} ${period} — ${a.washes} washes, ${ngn(a.gross)} gross, ${ngn(a.fee)} fee, ${ngn(a.payable)} payable`
-  );
-  return id;
+  return data as string;
 }
 
 export async function adminListSettlements(
@@ -996,15 +977,15 @@ export async function adminMarkSettlementPaid(
     .update({ status: "paid", paid_at: new Date().toISOString(), note: reference })
     .eq("id", id);
   if (error) throw error;
-  // Close out this settlement's ledger entries via its period window.
-  await db
+  // Close out exactly this settlement's entries — by settlement_id,
+  // never by overlapping date window (S-M1: window-based closing
+  // cross-contaminated settlements generated in the same month).
+  const { error: ledgerError } = await db
     .from("ledger_entries")
     .update({ status: "paid" })
-    .eq("partner_id", (s as any).partner_id)
-    .eq("kind", "wash_earning")
-    .eq("status", "settled")
-    .gte("created_at", (s as any).period_start)
-    .lte("created_at", (s as any).period_end);
+    .eq("settlement_id", id)
+    .eq("status", "settled");
+  if (ledgerError) throw ledgerError;
   await logAdminAction(
     "settlement.paid",
     "settlement",
@@ -1546,49 +1527,32 @@ export async function adminListAdmins(): Promise<AdminUser[]> {
   }));
 }
 
-/** Grant admin to the account with this email. Audit-logged. */
+/** Grant admin to the account with this email. The grant and its
+ *  audit row happen in one server-side transaction (A-M3). */
 export async function adminGrantAdmin(email: string): Promise<void> {
   const db = getSupabase();
-  const { data, error } = await db
-    .from("profiles")
-    .select("id,name,email,is_admin")
-    .ilike("email", email.trim())
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) throw new Error("No account found with that email.");
-  if ((data as any).is_admin) throw new Error("That account is already an admin.");
-  const { error: upError } = await db
-    .from("profiles")
-    .update({ is_admin: true })
-    .eq("id", (data as any).id);
-  if (upError) throw upError;
-  await logAdminAction(
-    "admin.grant",
-    "profile",
-    (data as any).id,
-    `Granted admin to ${(data as any).email}`
-  ).catch(() => {});
+  const { error } = await db.rpc("admin_grant_admin", {
+    p_email: email.trim(),
+  });
+  if (error) throw new Error(friendlyRpcError(error));
 }
 
-/** Revoke admin. Refuses to revoke yourself or the last admin. Audit-logged. */
+/** Revoke admin. Refuses to revoke yourself or the last admin.
+ *  Mutation + audit row in one server-side transaction (A-M3). */
 export async function adminRevokeAdmin(profileId: string): Promise<void> {
   const db = getSupabase();
-  const me = await adminId();
-  if (me === profileId) throw new Error("You can't revoke your own admin access.");
-  const admins = await adminListAdmins();
-  if (admins.length <= 1) throw new Error("You can't remove the last admin.");
-  const target = admins.find((a) => a.id === profileId);
-  const { error } = await db
-    .from("profiles")
-    .update({ is_admin: false })
-    .eq("id", profileId);
-  if (error) throw error;
-  await logAdminAction(
-    "admin.revoke",
-    "profile",
-    profileId,
-    `Revoked admin from ${target?.email ?? profileId}`
-  ).catch(() => {});
+  const { error } = await db.rpc("admin_revoke_admin", {
+    p_profile_id: profileId,
+  });
+  if (error) throw new Error(friendlyRpcError(error));
+}
+
+/** PostgREST surfaces RPC raise-exception text in error.message,
+ *  usually prefixed with the Postgres context — keep the admin-facing
+ *  string clean. */
+function friendlyRpcError(error: { message?: string }): string {
+  const msg = (error.message ?? "Action failed.").trim();
+  return msg.length > 200 ? `${msg.slice(0, 200)}…` : msg;
 }
 
 export interface PlanRow {

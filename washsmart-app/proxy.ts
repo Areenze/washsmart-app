@@ -52,7 +52,13 @@ const EXEMPT_EXACT = new Set([
 ]);
 
 export function proxy(req: NextRequest) {
-  const host = (req.headers.get("host") || "").split(":")[0].toLowerCase();
+  // Normalise the host (B4): lower-case, strip the port AND any
+  // trailing dot — "washsmart.ng." is the same host in FQDN form and
+  // must not slip past the gate's exact-match sets.
+  const host = (req.headers.get("host") || "")
+    .split(":")[0]
+    .toLowerCase()
+    .replace(/\.$/, "");
   const { pathname, searchParams } = req.nextUrl;
 
   // Role doors: partner.washsmart.ng serves /partner/* directly,
@@ -72,7 +78,12 @@ export function proxy(req: NextRequest) {
     return NextResponse.rewrite(url);
   }
 
-  if (!PUBLIC_HOSTS.has(host)) return NextResponse.next();
+  // Fail closed by host (B4): only KNOWN full-app hosts (Vercel
+  // deployment hosts, localhost) bypass the gate. The public hosts —
+  // and any other hostname ever attached to this project — are gated.
+  const isFullAppHost =
+    host === "localhost" || host.endsWith(".vercel.app");
+  if (!PUBLIC_HOSTS.has(host) && isFullAppHost) return NextResponse.next();
 
   // Gate lifted (see GATE_LIFTED above): the public domain serves the
   // full site, exactly like the *.vercel.app hosts.

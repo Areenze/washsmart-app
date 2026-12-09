@@ -209,8 +209,10 @@ function ApplyWizard() {
 
   // Settlement bank (step 5): bank list + Paystack account resolution.
   const [bankList, setBankList] = useState<{ name: string; code: string }[]>([]);
+  const [bankListError, setBankListError] = useState("");
   const [resolving, setResolving] = useState(false);
   const [resolveError, setResolveError] = useState("");
+  const [bankTestNote, setBankTestNote] = useState("");
   const [bankConfirmed, setBankConfirmed] = useState(false);
   const setBank = (patch: Partial<Draft["bank"]>) =>
     setDraft((d) => ({ ...d, bank: { ...d.bank, ...patch } }));
@@ -219,18 +221,50 @@ function ApplyWizard() {
     setBank({ ...patch, accountName: "", verified: false });
     setBankConfirmed(false);
     setResolveError("");
+    setBankTestNote("");
+  };
+  // B3: a failed bank-list load must be VISIBLE, retryable, and never
+  // a dead end — the bank field falls back to free text and the manual
+  // account-name field (below) stays available, so step 5 can always
+  // be completed.
+  const loadBanks = async () => {
+    setBankListError("");
+    try {
+      const r = await fetch("/api/banks");
+      const j = await r.json();
+      if (j?.ok && Array.isArray(j.banks) && j.banks.length > 0) {
+        setBankList(j.banks);
+        // If the applicant already typed a bank name, match it to a
+        // list entry so resolution can run.
+        setDraft((d) => {
+          const match = (j.banks as { name: string; code: string }[]).find(
+            (b) => b.name === d.bank.bankName
+          );
+          return match
+            ? { ...d, bank: { ...d.bank, bankCode: match.code } }
+            : d;
+        });
+      } else {
+        setBankList([]);
+        setBankListError(
+          "We couldn't load the bank list. You can type your bank's name below instead — or retry."
+        );
+      }
+    } catch {
+      setBankList([]);
+      setBankListError(
+        "We couldn't load the bank list. You can type your bank's name below instead — or retry."
+      );
+    }
   };
   useEffect(() => {
-    fetch("/api/banks")
-      .then((r) => r.json())
-      .then((j) => {
-        if (j?.ok) setBankList(j.banks ?? []);
-      })
-      .catch(() => {});
+    loadBanks();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const resolveAccount = async () => {
     setResolving(true);
     setResolveError("");
+    setBankTestNote("");
     try {
       const res = await fetch("/api/banks/resolve", {
         method: "POST",
@@ -241,7 +275,17 @@ function ApplyWizard() {
         }),
       });
       const j = await res.json();
-      if (j?.ok) {
+      if (j?.ok && j.testMode) {
+        // W-M1: a test-key resolution returns a Paystack MOCK name.
+        // Prefill it for convenience but do NOT mark verified — the
+        // server re-resolves at submission and only a live-key
+        // resolution counts as verified.
+        setBank({ accountName: j.accountName, verified: false });
+        setBankConfirmed(false);
+        setBankTestNote(
+          "Paystack is in test mode right now, so treat this name as a suggestion, not a verification. Check it carefully — your settlements depend on it."
+        );
+      } else if (j?.ok) {
         setBank({ accountName: j.accountName, verified: true });
         setBankConfirmed(false);
       } else {
@@ -402,9 +446,12 @@ function ApplyWizard() {
       setDone(app);
       window.scrollTo({ top: 0 });
     } catch (err: any) {
-      setSubmitError(
-        err?.message || "Could not submit your application. Please try again."
-      );
+      const message =
+        err?.message || "Could not submit your application. Please try again.";
+      setSubmitError(message);
+      // An unrecognised agent code is rejected by the server (A-M2) —
+      // take the applicant back to the field so they can fix it.
+      if (/agent code/i.test(message)) setStep(0);
       window.scrollTo({ top: 0 });
     } finally {
       setSubmitting(false);
@@ -556,7 +603,16 @@ function ApplyWizard() {
                       <input
                         value={draft.agentCode}
                         onChange={(e) =>
-                          setDraft((d) => ({ ...d, agentCode: e.target.value }))
+                          setDraft((d) => ({
+                            ...d,
+                            // A-M2: normalise as typed — codes are
+                            // issued upper-case with no spaces, and a
+                            // hand-typed variant must not silently
+                            // lose the agent's attribution.
+                            agentCode: e.target.value
+                              .toUpperCase()
+                              .replace(/\s/g, ""),
+                          }))
                         }
                         placeholder="e.g. AGT-042"
                         autoComplete="off"
@@ -918,6 +974,20 @@ function ApplyWizard() {
                       />
                     )}
                   </Field>
+                  {bankListError && (
+                    <div className="rounded-2xl bg-amber-500/10 px-5 py-4">
+                      <p className="text-sm font-semibold text-amber-300">
+                        {bankListError}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={loadBanks}
+                        className="mt-2 rounded-full bg-white/10 px-4 py-2 text-xs font-bold text-white"
+                      >
+                        Retry loading banks
+                      </button>
+                    </div>
+                  )}
                   <Field
                     label="Account number"
                     required
@@ -974,7 +1044,18 @@ function ApplyWizard() {
                     </div>
                   )}
 
-                  {!draft.bank.verified && resolveError && (
+                  {bankTestNote && (
+                    <p className="text-sm font-semibold text-amber-300">{bankTestNote}</p>
+                  )}
+
+                  {/* B3: the manual name field is available whenever the
+                      account is unverified and a bank + 10-digit number
+                      are present — never gated on a resolve attempt, so
+                      a failed bank list or failed resolution can never
+                      dead-end this step. */}
+                  {!draft.bank.verified &&
+                    draft.bank.bankName.trim().length > 1 &&
+                    draft.bank.accountNumber.length === 10 && (
                     <Field label="Account name" required>
                       <input
                         value={draft.bank.accountName}

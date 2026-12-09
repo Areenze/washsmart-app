@@ -1,0 +1,311 @@
+/* Shared Paystack activation — used by POST /api/paystack/verify (the
+ * signed-in buyer, in-tab) AND POST /api/paystack/webhook (Paystack's
+ * charge.success callback, no browser involved).
+ *
+ * Bug-sweep fixes B1 / B2 / P-M1 (2026-12-09):
+ *  - B1: the payment reference, buyer, plan, promo and expected amount
+ *    are persisted in payment_intents BEFORE the popup opens
+ *    (/api/paystack/initiate). If the tab dies after the charge, the
+ *    webhook — or the buyer re-opening checkout — finishes activation
+ *    from the intent alone. Nothing depends on the browser surviving.
+ *  - B2: the amount is checked against the intent's locked
+ *    expected_kobo, never against a promo re-validated after payment.
+ *    (Legacy references with no intent fall back to accepting the full
+ *    price or a currently-valid discount — a successful charge is
+ *    never dead-ended.)
+ *  - P-M1: the transaction is bound to the buyer — Paystack's customer
+ *    email must match the intent owner's profile email, the metadata
+ *    plan must match, and a signed-in caller can only activate their
+ *    own intent.
+ *
+ * Idempotent per reference: the payments.reference UNIQUE row is the
+ * claim ticket; re-running returns the existing subscription.
+ */
+
+import { adminClient } from "@/lib/supabase-admin";
+import { maybeSendSubscriberWelcome } from "@/lib/welcome";
+
+export interface ActivateResult {
+  ok: boolean;
+  status: number;
+  error?: string;
+  subscriptionId?: string;
+  duplicate?: boolean;
+}
+
+interface Intent {
+  reference: string;
+  user_id: string;
+  plan_id: string;
+  promo_code: string | null;
+  promo_id: string | null;
+  promo_kind: string | null;
+  bonus_washes: number;
+  expected_kobo: number;
+  status: string;
+  subscription_id: string | null;
+}
+
+export async function activatePaystackPayment(opts: {
+  reference: string;
+  /** Signed-in caller (verify route). Absent for the webhook. */
+  callerUserId?: string;
+  /** User-scoped client for the legacy promo re-validation fallback. */
+  userSb?: any;
+  planId?: string;
+  promoCode?: string | null;
+}): Promise<ActivateResult> {
+  const secret = process.env.PAYSTACK_SECRET_KEY;
+  if (!secret) return { ok: false, status: 500, error: "Payments are not configured yet." };
+  const admin = adminClient();
+  if (!admin) {
+    console.error("paystack activate: SUPABASE_SERVICE_ROLE_KEY not configured");
+    return { ok: false, status: 500, error: "Payments are not configured yet." };
+  }
+  const reference = opts.reference.trim();
+
+  // ---- the intent (B1) ----
+  const { data: intentRow } = await admin
+    .from("payment_intents")
+    .select("*")
+    .eq("reference", reference)
+    .maybeSingle();
+  const intent = (intentRow as Intent | null) ?? null;
+
+  if (intent && opts.callerUserId && intent.user_id !== opts.callerUserId) {
+    return {
+      ok: false,
+      status: 403,
+      error: "This payment belongs to a different account.",
+    };
+  }
+  if (intent?.subscription_id) {
+    return { ok: true, status: 200, subscriptionId: intent.subscription_id, duplicate: true };
+  }
+
+  // ---- idempotency: a payments row already claims this reference ----
+  const { data: existing } = await admin
+    .from("payments")
+    .select("subscription_id,owner_id")
+    .eq("reference", reference)
+    .maybeSingle();
+  if (existing?.subscription_id) {
+    if (opts.callerUserId && (existing as any).owner_id !== opts.callerUserId) {
+      return {
+        ok: false,
+        status: 403,
+        error: "This payment belongs to a different account.",
+      };
+    }
+    if (intent) {
+      await admin
+        .from("payment_intents")
+        .update({ status: "activated", subscription_id: existing.subscription_id, updated_at: new Date().toISOString() })
+        .eq("reference", reference);
+    }
+    return { ok: true, status: 200, subscriptionId: existing.subscription_id, duplicate: true };
+  }
+
+  // ---- verify with Paystack ----
+  let verification: {
+    status?: boolean;
+    data?: {
+      status?: string;
+      amount?: number;
+      currency?: string;
+      customer?: { email?: string };
+      metadata?: { plan_id?: string } | string;
+    };
+  };
+  try {
+    const res = await fetch(
+      `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
+      { headers: { Authorization: `Bearer ${secret}` }, signal: AbortSignal.timeout(8000) }
+    );
+    verification = await res.json();
+  } catch {
+    return { ok: false, status: 502, error: "Could not reach Paystack. Please try again." };
+  }
+  const tx = verification?.data;
+  if (!verification?.status || tx?.status !== "success") {
+    return { ok: false, status: 402, error: "Payment was not successful." };
+  }
+  const metaPlan =
+    tx.metadata && typeof tx.metadata === "object" ? tx.metadata.plan_id : undefined;
+
+  // ---- resolve buyer / plan / expected amount ----
+  let userId: string | null = null;
+  let planId: string | null = null;
+  let bonusWashes = 0;
+  let promoId: string | null = null;
+  let expectedOptions: number[] = [];
+
+  if (intent) {
+    userId = intent.user_id;
+    planId = intent.plan_id;
+    bonusWashes = intent.bonus_washes ?? 0;
+    promoId = intent.promo_id;
+    expectedOptions = [intent.expected_kobo];
+    if (opts.planId && opts.planId !== intent.plan_id) {
+      return { ok: false, status: 400, error: "Plan does not match the payment." };
+    }
+  } else {
+    // Legacy reference (minted client-side before payment_intents):
+    // recover what we can and never dead-end a successful charge (B2).
+    planId = opts.planId ?? metaPlan ?? null;
+    if (!planId) return { ok: false, status: 400, error: "Missing plan for this payment." };
+    userId = opts.callerUserId ?? null;
+    if (!userId && tx.customer?.email) {
+      const { data: prof } = await admin
+        .from("profiles")
+        .select("id")
+        .ilike("email", tx.customer.email)
+        .maybeSingle();
+      userId = (prof as any)?.id ?? null;
+    }
+    if (!userId) {
+      return { ok: false, status: 422, error: "No WashSMART account matches this payment." };
+    }
+    const { data: plan } = await admin
+      .from("plans")
+      .select("amount")
+      .eq("id", planId)
+      .maybeSingle();
+    if (!plan) return { ok: false, status: 400, error: "Unknown plan." };
+    expectedOptions = [Math.round(Number((plan as any).amount) * 100)];
+    // A discount that is valid for this buyer right now is also an
+    // acceptable amount (caller path only — needs the user session).
+    if (opts.promoCode && opts.userSb) {
+      const { data: v } = await opts.userSb.rpc("validate_promo_code", {
+        p_code: opts.promoCode,
+        p_plan_id: planId,
+      });
+      const promo = (v as any[])?.[0] ?? null;
+      if (promo) {
+        const disc = Number(promo.discount_naira ?? 0);
+        if (disc > 0) {
+          expectedOptions.push(Math.round((Number((plan as any).amount) - disc) * 100));
+        }
+        promoId = promo.promo_id;
+        bonusWashes = promo.kind === "bonus_washes" ? Math.round(Number(promo.value)) : 0;
+      }
+    }
+  }
+
+  // ---- buyer binding (P-M1) ----
+  if (metaPlan && planId && metaPlan !== planId) {
+    return { ok: false, status: 402, error: "Payment was made for a different plan." };
+  }
+  const { data: owner } = await admin
+    .from("profiles")
+    .select("email")
+    .eq("id", userId)
+    .maybeSingle();
+  const ownerEmail = String((owner as any)?.email ?? "").toLowerCase();
+  const paidEmail = String(tx.customer?.email ?? "").toLowerCase();
+  if (!ownerEmail || !paidEmail || ownerEmail !== paidEmail) {
+    console.error("paystack activate: buyer email mismatch", { reference });
+    return {
+      ok: false,
+      status: 403,
+      error: "The payment email does not match your account email.",
+    };
+  }
+
+  // ---- amount guard (B2) ----
+  if (tx.currency !== "NGN" || !expectedOptions.includes(Number(tx.amount))) {
+    return { ok: false, status: 402, error: "Paid amount does not match the plan." };
+  }
+
+  // ---- mint (service-role-only RPC) ----
+  const mint = await admin.rpc("topup_subscription_for", {
+    p_user_id: userId,
+    p_plan_id: planId,
+    p_method: "paystack",
+    p_reference: reference,
+    p_bonus_washes: bonusWashes,
+  });
+  const subId = (mint.data as string) ?? null;
+  if (mint.error || !subId) {
+    // A concurrent webhook + verify can race: the loser hits the
+    // payments.reference UNIQUE constraint. Treat that as success.
+    const { data: raced } = await admin
+      .from("payments")
+      .select("subscription_id")
+      .eq("reference", reference)
+      .maybeSingle();
+    if (raced?.subscription_id) {
+      return { ok: true, status: 200, subscriptionId: raced.subscription_id, duplicate: true };
+    }
+    const code = (mint.error as { code?: string } | null)?.code ?? "no-sub";
+    console.error("paystack activate: mint failed", { code, reference });
+    return {
+      ok: false,
+      status: 500,
+      error: "Payment verified, but activation failed. Contact support with your payment reference.",
+    };
+  }
+
+  if (intent) {
+    await admin
+      .from("payment_intents")
+      .update({ status: "activated", subscription_id: subId, updated_at: new Date().toISOString() })
+      .eq("reference", reference);
+  }
+
+  // ---- promo redemption (best-effort; never blocks a paid pack) ----
+  if (promoId) {
+    try {
+      const { data: payRow } = await admin
+        .from("payments")
+        .select("id")
+        .eq("reference", reference)
+        .maybeSingle();
+      await admin.rpc("record_promo_redemption_for", {
+        p_promo_id: promoId,
+        p_user_id: userId,
+        p_payment_id: (payRow as any)?.id ?? null,
+      });
+    } catch {
+      /* a failed promo record must never block a paid subscription */
+    }
+  }
+
+  // ---- notifications + welcome (best-effort) ----
+  try {
+    const { data: planRow } = await admin
+      .from("plans")
+      .select("name,washes")
+      .eq("id", planId)
+      .maybeSingle();
+    const { data: subRow } = await admin
+      .from("subscriptions")
+      .select("washes_remaining")
+      .eq("id", subId)
+      .maybeSingle();
+    const balance =
+      typeof (subRow as any)?.washes_remaining === "number"
+        ? `Your subscription is active — you now have ${(subRow as any).washes_remaining} washes.`
+        : `Your subscription is active with ${(planRow as any)?.washes ?? ""} washes.`;
+    await admin.from("notifications").insert({
+      user_id: userId,
+      kind: "payment_success",
+      title: `Payment successful — ${(planRow as any)?.name ?? "WashSMART"}`,
+      body: `₦${Number((tx.amount ?? 0) / 100).toLocaleString("en-NG")} received. ${balance}`,
+      link: "/app",
+      audience: "subscriber",
+    });
+  } catch {
+    /* notifications are best-effort */
+  }
+  try {
+    await maybeSendSubscriberWelcome(admin as any, {
+      id: userId,
+      email: ownerEmail || undefined,
+    });
+  } catch {
+    /* welcome is best-effort */
+  }
+
+  return { ok: true, status: 200, subscriptionId: subId };
+}

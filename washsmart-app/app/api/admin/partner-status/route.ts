@@ -9,10 +9,12 @@
  * refused) while the partner's record, earnings and settlement history
  * are kept, and the partner can still sign in to view them.
  *
- * The update runs on the service role: the migration_035 freeze
- * trigger lets service-role and admin writes through, while partners
- * themselves can never change their own status. Caller must be a
- * signed-in admin. The admin page writes the audit-log entry.
+ * The update runs through the admin_set_partner_status RPC
+ * (migration_052): the migration_035 freeze trigger lets
+ * service-role and admin writes through, while partners themselves
+ * can never change their own status — and the RPC writes the
+ * audit-log row in the same transaction (A-M3). Caller must be a
+ * signed-in admin.
  */
 
 import { createClient } from "@supabase/supabase-js";
@@ -94,10 +96,12 @@ export async function POST(request: Request) {
     if (partner.status === status)
       return Response.json({ ok: true, status, unchanged: true });
 
-    const { error } = await admin
-      .from("partners")
-      .update({ status })
-      .eq("id", partner.id);
+    // Mutation + audit row in one transaction (A-M3), executed as
+    // the signed-in admin so the audit carries their identity.
+    const { error } = await sb.rpc("admin_set_partner_status", {
+      p_partner_code: partnerId,
+      p_status: status,
+    });
     if (error) throw error;
 
     return Response.json({ ok: true, status });

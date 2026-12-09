@@ -11,7 +11,6 @@ import { fmtDate } from "@/lib/db/store";
 import { getSupabase } from "@/lib/db/supabase";
 import {
   adminPartnerDetail,
-  logAdminAction,
   ngn,
   type AdminPartnerDetail,
 } from "@/lib/db/admin";
@@ -85,12 +84,8 @@ export default function AdminPartnerDetailPage() {
           ? "✓ Suspended — hidden from Find-a-wash and their QR scans are now refused."
           : "✓ Reactivated — visible to subscribers and can redeem washes again."
       );
-      await logAdminAction(
-        next === "suspended" ? "partner.suspend" : "partner.reactivate",
-        "partner",
-        p.partner_id,
-        `${next === "suspended" ? "Suspended" : "Reactivated"} ${p.name} (${p.partner_id})`
-      ).catch(() => {});
+      // The audit row is written inside the partner-status route/RPC
+      // (A-M3) — no client-side log call to swallow or lose.
     } catch (e) {
       setStatusNote(
         `⚠️ ${e instanceof Error ? e.message : "Something went wrong."}`
@@ -494,15 +489,27 @@ function BankEditor({
     setResolving(true);
     setResolveError("");
     try {
+      const { data: sess } = await getSupabase().auth.getSession();
+      const token = sess.session?.access_token;
       const res = await fetch("/api/banks/resolve", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({ accountNumber, bankCode }),
       });
       const j = await res.json();
       if (j?.ok) {
         setAccountName(j.accountName);
-        setVerified(true);
+        // A test-mode resolution is a Paystack mock name (W-M1) —
+        // never present it as a real verification.
+        setVerified(!j.testMode);
+        if (j.testMode) {
+          setResolveError(
+            "Paystack is in test mode — that name is a test result, not a real verification."
+          );
+        }
       } else {
         setResolveError(j?.error ?? "Could not verify — enter the name manually.");
       }
@@ -538,12 +545,7 @@ function BankEditor({
       const out = await res.json().catch(() => ({}));
       if (!res.ok || !out.ok)
         throw new Error(out.error || "Could not save the bank details.");
-      await logAdminAction(
-        "partner.bank_update",
-        "partner",
-        partnerId,
-        `${partnerName} — settlement bank set to ${bankName} ····${accountNumber.slice(-4)} (${accountName})${verified ? " [name verified with Paystack]" : ""}`
-      ).catch(() => {});
+      // Audit row written inside the partner-bank route/RPC (A-M3).
       setNote("Bank details saved.");
       setEditing(false);
       await onSaved();
