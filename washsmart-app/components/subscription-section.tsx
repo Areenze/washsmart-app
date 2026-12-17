@@ -22,14 +22,27 @@ export function SubscriptionSection() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [extras, setExtras] = useState<ExtrasStatus | null>(null);
+  // m-2: a failed plan load showed an empty grid forever — error + retry.
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
     (async () => {
-      setPlans(await getPlans());
-      setSubscription(await getMySubscription());
+      setLoadError(false);
+      try {
+        const [loadedPlans, loadedSubscription] = await Promise.all([
+          getPlans(),
+          getMySubscription(),
+        ]);
+        setPlans(loadedPlans);
+        setSubscription(loadedSubscription);
+      } catch {
+        setLoadError(true);
+        return;
+      }
       setExtras(await getExtrasStatus().catch(() => null));
     })();
-  }, []);
+  }, [loadAttempt]);
 
   return (
     <div>
@@ -71,6 +84,20 @@ export function SubscriptionSection() {
         <p className="mt-3 text-gray-400">Simple plans for every lifestyle.</p>
       </div>
 
+      {loadError && plans.length === 0 ? (
+        <div className="mx-auto mt-10 max-w-md rounded-3xl bg-[#111a14] p-7 text-center shadow-sm">
+          <p className="font-bold">Couldn&apos;t load the plans.</p>
+          <p className="mt-2 text-sm text-gray-400">
+            Check your connection and try again.
+          </p>
+          <button
+            onClick={() => setLoadAttempt((a) => a + 1)}
+            className="mt-5 w-full rounded-full bg-[#20a957] py-3 font-bold text-white transition-all duration-200 hover:bg-[#1a8a47]"
+          >
+            Try again
+          </button>
+        </div>
+      ) : (
       <div className="mt-10 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
         {plans.map((plan, i) => {
           const isCurrent = subscription?.planId === plan.id;
@@ -136,6 +163,7 @@ export function SubscriptionSection() {
           );
         })}
       </div>
+      )}
 
       <p className="mx-auto mt-8 max-w-2xl text-center text-sm font-semibold text-[#48d87c]">
         {PROMO_NOTE}

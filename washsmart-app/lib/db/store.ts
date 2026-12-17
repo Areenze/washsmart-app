@@ -79,22 +79,43 @@ export interface SettlementWindow {
   payDate: Date;
   label: string; // e.g. "December 2026 (1–15)"
 }
+/* Africa/Lagos calendar parts for a date (m-15). Owner-side day/month
+ * buckets must match the attendant RPC, which buckets in Lagos time —
+ * never the viewer's device timezone. Lagos is UTC+1 year-round (no
+ * DST), so Lagos midnight is 23:00 UTC the previous day. */
+export function lagosParts(d: Date): { y: number; m: number; day: number } {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Lagos",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+  }).formatToParts(d);
+  const get = (t: string) =>
+    Number(parts.find((x) => x.type === t)?.value ?? "0");
+  return { y: get("year"), m: get("month") - 1, day: get("day") };
+}
+const lagosMidnight = (y: number, m: number, day: number) =>
+  new Date(Date.UTC(y, m, day, -1));
+
 export function settlementWindowFor(d: Date): SettlementWindow {
-  const y = d.getFullYear();
-  const m = d.getMonth();
-  const month = d.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
-  if (d.getDate() <= 15) {
+  const { y, m, day } = lagosParts(d);
+  const month = new Date(Date.UTC(y, m, 1)).toLocaleDateString("en-GB", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  if (day <= 15) {
     return {
-      start: new Date(y, m, 1),
-      end: new Date(y, m, 16),
-      payDate: new Date(y, m, 20),
+      start: lagosMidnight(y, m, 1),
+      end: lagosMidnight(y, m, 16),
+      payDate: lagosMidnight(y, m, 20),
       label: `${month} (1–15)`,
     };
   }
   return {
-    start: new Date(y, m, 16),
-    end: new Date(y, m + 1, 1),
-    payDate: new Date(y, m + 1, 5),
+    start: lagosMidnight(y, m, 16),
+    end: lagosMidnight(y, m + 1, 1),
+    payDate: lagosMidnight(y, m + 1, 5),
     label: `${month} (16–end of month)`,
   };
 }
@@ -700,10 +721,10 @@ export async function submitWaitlistSignup(input: {
     }
     return { ok: true };
   } catch (e) {
-    return {
-      ok: false,
-      error: e instanceof Error ? e.message : "Could not join the waitlist.",
-    };
+    // m-37: never surface the raw PostgREST error (constraint/column
+    // names) on the public holding page.
+    console.error("waitlist signup failed:", e);
+    return { ok: false, error: "Could not join the waitlist. Please try again." };
   }
 }
 
@@ -963,8 +984,13 @@ export async function updatePartner(
 
 export type ApplicationInput = Omit<
   PartnerApplication,
-  "ref" | "status" | "submittedAt"
->;
+  "ref" | "status" | "submittedAt" | "termsAcceptedAt"
+> & {
+  /** m-10: explicit Terms checkbox state from the wizard review step.
+   *  The server stamps terms_accepted_at only when this is true and
+   *  rejects the submission otherwise. */
+  termsAccepted?: boolean;
+};
 
 export async function submitApplication(
   input: ApplicationInput
@@ -973,6 +999,33 @@ export async function submitApplication(
   // re-resolves the bank account and derives bank_verified itself,
   // normalises + validates the agent code, and issues the reference.
   // The browser's `verified` flag is never trusted.
+  if (input.termsAccepted !== true) {
+    throw new Error(
+      "Please accept the WashSMART partner terms to submit your application."
+    );
+  }
+  // m-11: reject malformed ops values here instead of silently
+  // nulling them (the wizard validates inline too; this is the
+  // backstop for any other caller).
+  const opsNum = (v: string, label: string): number | null => {
+    const t = (v ?? "").trim();
+    if (!t) return null;
+    const n = Number(t);
+    if (!Number.isFinite(n) || n < 0 || !Number.isInteger(n)) {
+      throw new Error(`${label} must be a whole number of 0 or more.`);
+    }
+    return n;
+  };
+  const washBays = opsNum(input.operations.washBays, "Number of wash bays");
+  const dailyCapacity = opsNum(
+    input.operations.dailyCapacity,
+    "Daily capacity"
+  );
+  const yearsOperating = opsNum(
+    input.operations.yearsOperating,
+    "Years operating"
+  );
+  const staffCount = opsNum(input.operations.staffCount, "Staff count");
   const agentCode =
     input.agentCode.trim().toUpperCase().replace(/\s/g, "") || null;
   const res = await fetch("/api/applications/submit", {
@@ -990,10 +1043,11 @@ export async function submitApplication(
       state: input.location.state,
       gps: input.location.gps || null,
       opening_hours: input.operations.openingHours || null,
-      wash_bays: Number(input.operations.washBays) || null,
-      daily_capacity: Number(input.operations.dailyCapacity) || null,
-      years_operating: Number(input.operations.yearsOperating) || null,
-      staff_count: Number(input.operations.staffCount) || null,
+      wash_bays: washBays,
+      daily_capacity: dailyCapacity,
+      years_operating: yearsOperating,
+      staff_count: staffCount,
+      terms_accepted: true,
       services: input.services,
       other_service: input.otherService || null,
       agent_code: agentCode,
@@ -1277,10 +1331,21 @@ export async function getVehicleSwapStatus(): Promise<VehicleSwapStatus | null> 
 
 /** Bonus washes the subscriber earns per referred friend (tier perk). */
 export async function getMyReferralBonus(): Promise<number> {
-  const summary = await getWashSummary();
-  const primary = summary.primary;
-  if (primary && primary.planId !== "referral" && primary.planId !== "gift") {
-    const plan = await getPlan(primary.planId).catch(() => undefined);
+  // m-7: mirror migration_054 — tier from most recent PAID plan, live or
+  // lapsed, so a Premium subscriber whose pack lapsed still advertises 2.
+  const user = await currentUser();
+  if (!user) return 1;
+  const { data } = await getSupabase()
+    .from("subscriptions")
+    .select("plan_id")
+    .eq("owner_id", user.id)
+    .gt("paid_washes_total", 0)
+    .not("plan_id", "in", "(referral,gift)")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (data?.plan_id) {
+    const plan = await getPlan(data.plan_id).catch(() => undefined);
     if (plan) return plan.referralBonus;
   }
   return 1;
@@ -2088,13 +2153,18 @@ export interface PartnerStats {
 
 export async function partnerStats(partnerId: string): Promise<PartnerStats> {
   const txs = await listPartnerTransactions(partnerId);
-  const now = new Date();
-  const today = now.toDateString();
-  const todayTxs = txs.filter((t) => new Date(t.at).toDateString() === today);
-  const monthTxs = txs.filter((t) => {
-    const d = new Date(t.at);
-    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+  // m-15: bucket by Africa/Lagos calendar day/month, matching the
+  // attendant RPC — not the viewing device's timezone.
+  const now = lagosParts(new Date());
+  const inMonth = (t: WashTransaction) => {
+    const p = lagosParts(new Date(t.at));
+    return p.y === now.y && p.m === now.m;
+  };
+  const todayTxs = txs.filter((t) => {
+    const p = lagosParts(new Date(t.at));
+    return p.y === now.y && p.m === now.m && p.day === now.day;
   });
+  const monthTxs = txs.filter(inMonth);
   return {
     todayWashes: todayTxs.length,
     monthWashes: monthTxs.length,

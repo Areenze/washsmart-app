@@ -1,3 +1,9 @@
+-- ⛔ HISTORICAL — DO NOT RE-RUN (m-17, 2026-12-17). Superseded by
+-- migration_047 (vehicle-class rates ₦1,700/₦2,000): this file's
+-- approve_partner_application writes the dead ₦2,500 flat
+-- settlement_rate. Kept verbatim for migration history only; the
+-- live definition is migration_047's. Header comment only — body
+-- intentionally untouched.
 -- migration_045 — settlement bank details at partner onboarding.
 --
 -- Until now the application form collected NO bank details, and the

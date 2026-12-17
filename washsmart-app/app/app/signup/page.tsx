@@ -62,12 +62,21 @@ function SignupInner() {
   const [linkSent, setLinkSent] = useState(false);
   const [sendingLink, setSendingLink] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  // m-3: if the already-signed-in check fails, say so (non-blocking)
+  // instead of silently showing the form as if logged out.
+  const [sessionCheckFailed, setSessionCheckFailed] = useState(false);
+  const [sessionCheckAttempt, setSessionCheckAttempt] = useState(0);
 
   useEffect(() => {
     (async () => {
-      if (await getProfile()) router.replace("/app");
+      setSessionCheckFailed(false);
+      try {
+        if (await getProfile()) router.replace("/app");
+      } catch {
+        setSessionCheckFailed(true);
+      }
     })();
-  }, [router]);
+  }, [router, sessionCheckAttempt]);
 
   // A friend's referral link: remember it through the email-verification
   // hop so /app/auth/callback can attribute the referral after sign-in.
@@ -248,6 +257,23 @@ function SignupInner() {
               <p className="mt-4 rounded-xl bg-red-500/10 p-3 text-xs font-semibold text-red-400">
                 {sendError}
               </p>
+            )}
+
+            {sessionCheckFailed && (
+              <div className="mt-4 rounded-xl bg-red-500/10 p-3 text-xs font-semibold text-red-400">
+                <p>
+                  Couldn&apos;t check whether you&apos;re already signed in.
+                  If you already have an account, log in instead — or retry
+                  the check.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSessionCheckAttempt((a) => a + 1)}
+                  className="mt-2 rounded-full border border-white/10 px-4 py-1.5 font-bold text-gray-300 transition-all duration-200 hover:border-white/25"
+                >
+                  Retry check
+                </button>
+              </div>
             )}
 
             <form onSubmit={submit} className="mt-6 space-y-4">

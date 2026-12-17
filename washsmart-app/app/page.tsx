@@ -164,6 +164,12 @@ export default function EntryPage() {
   }, []);
 
   return (
+    /* m-29: .subscriber-light has exactly TWO sanctioned scopes — the /app
+       shell (app/app/layout.tsx) and this public homepage. The homepage
+       deliberately shares the subscriber light theme (its hero-dark blocks
+       re-assert dark values in globals.css), so any new globals.css remap
+       restyles this marketing page too: check both scopes before adding
+       one. Never add the class to /partner or /admin. */
     <main className="subscriber-light min-h-screen bg-[#0a0f0c] text-[#e9f2ec]">
       <header className="sticky top-0 z-50 border-b border-white/5 bg-[#111a14]/90 backdrop-blur-md px-5 py-4">
         <div className="mx-auto flex max-w-7xl items-center justify-between">

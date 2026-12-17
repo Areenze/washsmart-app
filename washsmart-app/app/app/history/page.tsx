@@ -10,10 +10,25 @@ import type { WashTransaction } from "@/lib/db/types";
 
 export default function HistoryPage() {
   const [history, setHistory] = useState<WashTransaction[]>([]);
+  // m-3: distinguish "still loading" and "load failed" from a genuine
+  // empty history — all three used to render "No washes yet".
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
-    (async () => setHistory(await listWashHistory()))();
-  }, []);
+    (async () => {
+      setLoading(true);
+      setLoadError(false);
+      try {
+        setHistory(await listWashHistory());
+      } catch {
+        setLoadError(true);
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [loadAttempt]);
 
   return (
     <section className="mx-auto max-w-3xl px-5 py-8">
@@ -25,7 +40,22 @@ export default function HistoryPage() {
       </Link>
       <SectionTitle>Wash History</SectionTitle>
 
-      {history.length === 0 ? (
+      {loading ? (
+        <p className="text-gray-400">Loading your washes…</p>
+      ) : loadError ? (
+        <div className="rounded-3xl bg-[#111a14] p-7 text-center shadow-sm">
+          <p className="font-bold">Couldn&apos;t load your wash history.</p>
+          <p className="mt-2 text-sm text-gray-400">
+            Check your connection and try again.
+          </p>
+          <button
+            onClick={() => setLoadAttempt((a) => a + 1)}
+            className="mt-5 rounded-full bg-[#20a957] px-8 py-3 font-bold text-white transition-all duration-200 hover:bg-[#1a8a47]"
+          >
+            Try again
+          </button>
+        </div>
+      ) : history.length === 0 ? (
         <EmptyState
           icon="🚿"
           title="No washes yet"

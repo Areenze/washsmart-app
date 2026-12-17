@@ -139,8 +139,13 @@ button:not(:disabled) {
 
 /* ------------------------------------------------------------------
  * Subscriber light theme (Bolt-like): white surfaces, near-black text,
- * WashSMART green accents. Scoped to the /app shell via .subscriber-light
- * so /partner and /admin keep the dark theme.
+ * WashSMART green accents. Scoped via .subscriber-light to exactly TWO
+ * sanctioned scopes (m-29): the /app shell (app/app/layout.tsx) and the
+ * public homepage (app/page.tsx), which deliberately shares this light
+ * theme — so every remap below restyles the marketing page too, and its
+ * hero-dark blocks re-assert dark values at the end of this file. Check
+ * both scopes before adding a remap. /partner and /admin never get the
+ * class and keep the dark theme.
  *
  * How it works: subscriber routes hardcode dark Tailwind utilities
  * (bg-[#111a14], text-gray-400, border-white/5, ...). The rules below
@@ -313,6 +318,37 @@ button:not(:disabled) {
 }
 .subscriber-light .hover\:text-white:hover {
   color: #141a16;
+}
+
+/* m-30: hover states, spinner arc, empty stars, placeholder — utilities
+ * the remaps above missed (white-on-white in the light theme). Placed
+ * before the hero-dark re-assertions so the dark hero still wins. */
+.subscriber-light .border-t-white {
+  border-top-color: #178a46;
+}
+.subscriber-light .hover\:border-white\/25:hover {
+  border-color: rgb(20 26 22 / 0.22);
+}
+.subscriber-light .hover\:border-white\/30:hover {
+  border-color: rgb(20 26 22 / 0.26);
+}
+.subscriber-light .hover\:border-white\/70:hover {
+  border-color: rgb(20 26 22 / 0.6);
+}
+.subscriber-light .hover\:bg-white\/5:hover {
+  background-color: rgb(19 25 21 / 0.04);
+}
+.subscriber-light .text-white\/20 {
+  color: rgb(20 26 22 / 0.2);
+}
+.subscriber-light .hover\:text-white\/40:hover {
+  color: rgb(20 26 22 / 0.4);
+}
+.subscriber-light .placeholder\:text-gray-600::placeholder {
+  color: #6f7973;
+}
+.subscriber-light .border-red-400\/40 {
+  border-color: rgb(220 38 38 / 0.4);
 }
 
 /* The homepage hero keeps its dark photographic treatment (Bolt's own

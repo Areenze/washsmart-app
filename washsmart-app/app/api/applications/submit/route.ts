@@ -20,6 +20,7 @@
 import { randomInt } from "crypto";
 import { adminClient } from "@/lib/supabase-admin";
 import { rateLimited } from "@/lib/bank-guard";
+import { normalizePhone } from "@/lib/phone";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 /* W-M4: GPS is only ever a real "lat, lng" pair in valid ranges.
@@ -33,9 +34,13 @@ const gpsOrNull = (v: unknown): string | null => {
   if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
   return `${lat}, ${lng}`;
 };
-const num = (v: unknown) => {
+/* m-11: ops values are optional, but when present they must be whole
+ * numbers >= 0 — negative/non-numeric input is a loud 400, never a
+ * silently-nulled column. Returns undefined for "invalid". */
+const num = (v: unknown): number | null | undefined => {
+  if (v === null || v === undefined || v === "") return null;
   const n = typeof v === "number" ? v : Number(v);
-  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+  return Number.isFinite(n) && n >= 0 && Number.isInteger(n) ? n : undefined;
 };
 
 export async function POST(request: Request) {
@@ -71,6 +76,54 @@ export async function POST(request: Request) {
   if (!carWashName || !ownerName || !phone || !email || !address || !area) {
     return Response.json(
       { ok: false, error: "Some required business details are missing." },
+      { status: 400 }
+    );
+  }
+
+  // m-10: the Terms stamp comes from the applicant's explicit
+  // checkbox action, never from a column default. No acceptance, no
+  // application.
+  if (body.terms_accepted !== true) {
+    return Response.json(
+      {
+        ok: false,
+        error:
+          "Please accept the WashSMART partner terms to submit your application.",
+      },
+      { status: 400 }
+    );
+  }
+
+  // m-11: WhatsApp is optional, but a supplied number must be a valid
+  // Nigerian mobile — stored normalised, never raw garbage.
+  const whatsappRaw = str(body.whatsapp);
+  const whatsapp = whatsappRaw ? normalizePhone(whatsappRaw) : null;
+  if (whatsappRaw && !whatsapp) {
+    return Response.json(
+      {
+        ok: false,
+        error: "Enter a valid WhatsApp number (e.g. 0803 123 4567), or leave it blank.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const washBays = num(body.wash_bays);
+  const dailyCapacity = num(body.daily_capacity);
+  const yearsOperating = num(body.years_operating);
+  const staffCount = num(body.staff_count);
+  if (
+    washBays === undefined ||
+    dailyCapacity === undefined ||
+    yearsOperating === undefined ||
+    staffCount === undefined
+  ) {
+    return Response.json(
+      {
+        ok: false,
+        error:
+          "Wash bays, daily capacity, years operating and staff count must be whole numbers of 0 or more.",
+      },
       { status: 400 }
     );
   }
@@ -125,7 +178,7 @@ export async function POST(request: Request) {
     car_wash_name: carWashName,
     owner_name: ownerName,
     phone,
-    whatsapp: str(body.whatsapp) || null,
+    whatsapp,
     email,
     address,
     area,
@@ -133,10 +186,12 @@ export async function POST(request: Request) {
     state: str(body.state) || "Lagos",
     gps: gpsOrNull(body.gps),
     opening_hours: str(body.opening_hours) || null,
-    wash_bays: num(body.wash_bays),
-    daily_capacity: num(body.daily_capacity),
-    years_operating: num(body.years_operating),
-    staff_count: num(body.staff_count),
+    wash_bays: washBays,
+    daily_capacity: dailyCapacity,
+    years_operating: yearsOperating,
+    staff_count: staffCount,
+    // m-10: stamped here, from the accepted checkbox above.
+    terms_accepted_at: new Date().toISOString(),
     services: Array.isArray(body.services) ? body.services : [],
     other_service: str(body.other_service) || null,
     agent_code: agentCode,
@@ -151,14 +206,19 @@ export async function POST(request: Request) {
     location_photos: Array.isArray(body.location_photos) ? body.location_photos : [],
   };
 
-  // Reference: WS-2026-XXXX with collision retries (server-side now).
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const ref = `WS-2026-${1000 + randomInt(9000)}`;
+  // Reference (m-19): WS-2026-XXXXXX — a 900,000-value space (the old
+  // 9,000-value space hit birthday collisions after ~100 applications)
+  // with generous retries on any unique-violation signal.
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const ref = `WS-2026-${100000 + randomInt(900000)}`;
     const { error } = await admin
       .from("partner_applications")
       .insert({ ref, ...row });
     if (!error) return Response.json({ ok: true, ref, bankVerified });
-    if (!String(error.message).includes("duplicate")) {
+    const isCollision =
+      (error as { code?: string }).code === "23505" ||
+      /duplicate|unique/i.test(String(error.message));
+    if (!isCollision) {
       console.error("applications/submit: insert failed", error);
       return Response.json(
         { ok: false, error: "Could not submit your application. Please try again." },

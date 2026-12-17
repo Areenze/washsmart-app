@@ -61,12 +61,27 @@ function CheckoutInner() {
   const [resent, setResent] = useState(false);
   const [linkSent, setLinkSent] = useState(false);
   const [sendingLink, setSendingLink] = useState(false);
+  // m-2: plan-load failure must not strand the buyer on "Loading…".
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
     (async () => {
-      const plans = await getPlans();
+      setLoadError(false);
+      let plans: Plan[];
+      try {
+        plans = await getPlans();
+      } catch {
+        setLoadError(true);
+        return;
+      }
       const id = search.get("plan");
-      setPlan(plans.find((p) => p.id === id) ?? plans[1] ?? plans[0]);
+      const found = plans.find((p) => p.id === id) ?? plans[1] ?? plans[0];
+      if (!found) {
+        setLoadError(true);
+        return;
+      }
+      setPlan(found);
       try {
         const p = await getProfile();
         if (p) {
@@ -80,7 +95,7 @@ function CheckoutInner() {
         /* logged-out: fill the form manually */
       }
     })();
-  }, [search]);
+  }, [search, loadAttempt]);
 
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const nameOk = name.trim().length > 1;
@@ -175,7 +190,22 @@ function CheckoutInner() {
   if (!plan) {
     return (
       <section className="mx-auto max-w-xl px-5 py-8">
-        <p className="text-gray-400">Loading…</p>
+        {loadError ? (
+          <div className="rounded-3xl bg-[#111a14] p-7 text-center shadow-sm">
+            <p className="font-bold">Couldn&apos;t load this plan.</p>
+            <p className="mt-2 text-sm text-gray-400">
+              Check your connection and try again — no payment has been taken.
+            </p>
+            <button
+              onClick={() => setLoadAttempt((a) => a + 1)}
+              className="mt-5 w-full rounded-full bg-[#20a957] py-3 font-bold text-white transition-all duration-200 hover:bg-[#1a8a47]"
+            >
+              Try again
+            </button>
+          </div>
+        ) : (
+          <p className="text-gray-400">Loading…</p>
+        )}
       </section>
     );
   }

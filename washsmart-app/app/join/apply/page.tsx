@@ -92,6 +92,11 @@ const emptyDraft: Draft = {
 
 const emailOk = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
 const digitsOk = (v: string) => isValidPhone(v);
+/* m-11: ops fields are optional, but a supplied value must be a whole
+ * number >= 0 — negative/non-numeric input blocks inline instead of
+ * being silently nulled at submission. */
+const opsOk = (v: string) => !v.trim() || /^\d+$/.test(v.trim());
+const OPS_ERROR = "Enter a whole number of 0 or more, or leave blank.";
 
 const composeHours = (open: string, close: string) =>
   open && close ? `${open} – ${close}` : "";
@@ -326,6 +331,7 @@ function ApplyWizard() {
           b.carWashName.trim().length > 1 &&
           b.ownerName.trim().length > 1 &&
           digitsOk(b.phone) &&
+          (!b.whatsapp.trim() || digitsOk(b.whatsapp)) &&
           emailOk(b.email)
         );
       case 1:
@@ -338,7 +344,14 @@ function ApplyWizard() {
       case 2: {
         const oi = DAY_HOURS.findIndex((h) => h.value === o.openingTime);
         const ci = DAY_HOURS.findIndex((h) => h.value === o.closingTime);
-        return oi >= 0 && ci > oi;
+        return (
+          oi >= 0 &&
+          ci > oi &&
+          opsOk(o.washBays) &&
+          opsOk(o.dailyCapacity) &&
+          opsOk(o.yearsOperating) &&
+          opsOk(o.staffCount)
+        );
       }
       case 3:
         return draft.services.length > 0 || draft.otherService.trim().length > 1;
@@ -444,16 +457,20 @@ function ApplyWizard() {
     deletePhoto(url).catch(() => {});
   };
 
+  // m-10: explicit Terms acceptance, unchecked by default; submission
+  // is blocked until the applicant ticks it on the review step.
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
 
   const submit = async () => {
-    if (submitting) return;
+    if (submitting || !termsAccepted) return;
     setSubmitting(true);
     setSubmitError("");
     try {
       const app = await submitApplication({
         ...draft,
+        termsAccepted,
         business: {
           ...draft.business,
           phone: normalizePhone(draft.business.phone) ?? draft.business.phone.trim(),
@@ -576,13 +593,27 @@ function ApplyWizard() {
                       className={inputClass(touched && !digitsOk(draft.business.phone))}
                     />
                   </Field>
-                  <Field label="WhatsApp number" hint="If different from phone above">
+                  <Field
+                    label="WhatsApp number"
+                    hint="If different from phone above"
+                    error={
+                      touched &&
+                      draft.business.whatsapp.trim() &&
+                      !digitsOk(draft.business.whatsapp)
+                        ? PHONE_ERROR
+                        : undefined
+                    }
+                  >
                     <input
                       value={draft.business.whatsapp}
                       onChange={(e) => setBiz("whatsapp", e.target.value)}
                       placeholder="e.g. 0805 678 9012"
                       inputMode="tel"
-                      className={inputClass(false)}
+                      className={inputClass(
+                        touched &&
+                          !!draft.business.whatsapp.trim() &&
+                          !digitsOk(draft.business.whatsapp)
+                      )}
                     />
                   </Field>
                   <Field
@@ -831,40 +862,76 @@ function ApplyWizard() {
                     </div>
                   </Field>
                   <div className="grid grid-cols-2 gap-4">
-                    <Field label="Number of wash bays">
+                    <Field
+                      label="Number of wash bays"
+                      error={
+                        touched && !opsOk(draft.operations.washBays)
+                          ? OPS_ERROR
+                          : undefined
+                      }
+                    >
                       <input
                         value={draft.operations.washBays}
                         onChange={(e) => setOps("washBays", e.target.value)}
                         placeholder="e.g. 3"
                         inputMode="numeric"
-                        className={inputClass(false)}
+                        className={inputClass(
+                          touched && !opsOk(draft.operations.washBays)
+                        )}
                       />
                     </Field>
-                    <Field label="Daily capacity (cars)">
+                    <Field
+                      label="Daily capacity (cars)"
+                      error={
+                        touched && !opsOk(draft.operations.dailyCapacity)
+                          ? OPS_ERROR
+                          : undefined
+                      }
+                    >
                       <input
                         value={draft.operations.dailyCapacity}
                         onChange={(e) => setOps("dailyCapacity", e.target.value)}
                         placeholder="e.g. 40"
                         inputMode="numeric"
-                        className={inputClass(false)}
+                        className={inputClass(
+                          touched && !opsOk(draft.operations.dailyCapacity)
+                        )}
                       />
                     </Field>
-                    <Field label="Years operating">
+                    <Field
+                      label="Years operating"
+                      error={
+                        touched && !opsOk(draft.operations.yearsOperating)
+                          ? OPS_ERROR
+                          : undefined
+                      }
+                    >
                       <input
                         value={draft.operations.yearsOperating}
                         onChange={(e) => setOps("yearsOperating", e.target.value)}
                         placeholder="e.g. 2"
                         inputMode="numeric"
-                        className={inputClass(false)}
+                        className={inputClass(
+                          touched && !opsOk(draft.operations.yearsOperating)
+                        )}
                       />
                     </Field>
-                    <Field label="Staff count">
+                    <Field
+                      label="Staff count"
+                      error={
+                        touched && !opsOk(draft.operations.staffCount)
+                          ? OPS_ERROR
+                          : undefined
+                      }
+                    >
                       <input
                         value={draft.operations.staffCount}
                         onChange={(e) => setOps("staffCount", e.target.value)}
                         placeholder="e.g. 6"
                         inputMode="numeric"
-                        className={inputClass(false)}
+                        className={inputClass(
+                          touched && !opsOk(draft.operations.staffCount)
+                        )}
                       />
                     </Field>
                   </div>
@@ -1125,6 +1192,8 @@ function ApplyWizard() {
                   <ReviewScreen
                     draft={draft}
                     submitting={submitting}
+                    termsAccepted={termsAccepted}
+                    onTermsAccepted={setTermsAccepted}
                     onSubmit={submit}
                     onEdit={() => { setStep(5); window.scrollTo({ top: 0 }); }}
                   />
@@ -1157,11 +1226,15 @@ function ApplyWizard() {
 function ReviewScreen({
   draft,
   submitting,
+  termsAccepted,
+  onTermsAccepted,
   onSubmit,
   onEdit,
 }: {
   draft: Draft;
   submitting: boolean;
+  termsAccepted: boolean;
+  onTermsAccepted: (v: boolean) => void;
   onSubmit: () => void;
   onEdit: () => void;
 }) {
@@ -1219,6 +1292,33 @@ function ReviewScreen({
           </div>
         ))}
       </div>
+      {/* m-10: explicit, unchecked-by-default Terms acceptance. The
+          submit button stays disabled until this is ticked, and the
+          acceptance stamp is recorded from this action. */}
+      <label className="mt-6 flex cursor-pointer items-start gap-3 rounded-2xl bg-[#0a0f0c] px-5 py-4 text-sm">
+        <input
+          type="checkbox"
+          checked={termsAccepted}
+          onChange={(e) => onTermsAccepted(e.target.checked)}
+          className="mt-0.5 h-5 w-5 shrink-0 accent-[#20a957]"
+        />
+        <span>
+          I have read and agree to the{" "}
+          <Link
+            href="/terms#partner-terms"
+            className="font-semibold text-[#48d87c] underline"
+            onClick={(e) => e.stopPropagation()}
+          >
+            WashSMART partner terms
+          </Link>
+          .
+          {!termsAccepted && (
+            <span className="mt-1 block text-xs text-gray-400">
+              Please tick this box to submit your application.
+            </span>
+          )}
+        </span>
+      </label>
       <div className="mt-8 flex gap-3">
         <button
           onClick={onEdit}
@@ -1227,20 +1327,14 @@ function ReviewScreen({
         >
           ← Edit
         </button>
-        <PrimaryButton onClick={onSubmit} disabled={submitting} className="flex-1">
+        <PrimaryButton
+          onClick={onSubmit}
+          disabled={submitting || !termsAccepted}
+          className="flex-1"
+        >
           {submitting ? "Submitting…" : "Submit Application"}
         </PrimaryButton>
       </div>
-      <p className="mt-3 text-center text-xs text-gray-500">
-        By submitting you agree to the{" "}
-        <Link
-          href="/terms#partner-terms"
-          className="underline hover:text-gray-300"
-        >
-          WashSMART partner terms
-        </Link>
-        .
-      </p>
     </div>
   );
 }

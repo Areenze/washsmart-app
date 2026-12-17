@@ -30,6 +30,7 @@ import type {
   Subscription,
   WashTransaction,
 } from "@/lib/db/types";
+import { getSupabase } from "@/lib/db/supabase";
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -94,7 +95,22 @@ export default function UserHome() {
         setProfile(p);
         // A verification link was sent but not yet clicked: remind, don't trap.
         if (p) {
-          clearVerifyPending();
+          // m-8: only clear the pending-verification reminder once the
+          // email is actually confirmed (email_confirmed_at on the auth
+          // user, same source Profile reads). An auto-continued,
+          // never-verified subscriber keeps the reminder below.
+          let emailConfirmed = false;
+          try {
+            const { data } = await getSupabase().auth.getUser();
+            emailConfirmed = !!data.user?.email_confirmed_at;
+          } catch {
+            /* unknown — keep the reminder rather than clearing it */
+          }
+          if (emailConfirmed) {
+            clearVerifyPending();
+          } else {
+            setVerifyEmail(getVerifyPending() ?? p.email ?? null);
+          }
           // Nudge phone verification until done (dismissible per session).
           if (!p.phone_verified && !sessionStorage.getItem("phoneNudgeDismissed")) {
             setShowPhoneNudge(true);
@@ -190,7 +206,7 @@ export default function UserHome() {
         ) : null}
       </p>
 
-      {verifyEmail && !profile && (
+      {verifyEmail && (
         <div className="mt-4 flex items-start justify-between gap-3 rounded-2xl border border-[#20a957]/40 bg-[#0e2a1c] p-4">
           <p className="text-sm text-gray-300">
             ✉️{" "}
@@ -198,8 +214,7 @@ export default function UserHome() {
               Verification link sent to {verifyEmail}.
             </span>
             <br />
-            Click the link in your inbox to finish signing in — then pick
-            your plan.
+            Click the link in your inbox to verify your email address.
           </p>
           <button
             onClick={() => {

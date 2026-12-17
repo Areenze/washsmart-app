@@ -262,7 +262,7 @@ export default function PartnerProfilePage() {
           <p className="mt-2 text-sm font-semibold text-red-400">{photoError}</p>
         )}
         {photos.length > 0 && (
-          <div className="mt-4 grid grid-cols-3 gap-2">
+          <div className="mt-4 grid grid-cols-2 gap-2 min-[400px]:grid-cols-3">
             {photos.map((u) => (
               <div key={u} className="relative overflow-hidden rounded-xl">
                 {/* eslint-disable-next-line @next/next/no-img-element */}

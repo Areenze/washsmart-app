@@ -104,15 +104,25 @@ export default function AdminPartnerDetailPage() {
       const { data: sess } = await getSupabase().auth.getSession();
       const token = sess.session?.access_token;
       if (!token) throw new Error("Session expired — sign in again.");
-      const res = await fetch("/api/admin/partner-login", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ partnerId: p.partner_id }),
-      });
-      const out = await res.json().catch(() => ({}));
+      const callLogin = async (confirmLink: boolean) => {
+        const res = await fetch("/api/admin/partner-login", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ partnerId: p.partner_id, confirmLink }),
+        });
+        return { res, out: await res.json().catch(() => ({})) };
+      };
+      let { res, out } = await callLogin(false);
+      // m-16: the email already belongs to another role — only link
+      // after the admin explicitly confirms it is the same person.
+      if (out?.needsConfirmation) {
+        if (!window.confirm(`${out.error}\n\nLink this account to the partner anyway?`))
+          throw new Error("Login not linked — the email belongs to an existing account.");
+        ({ res, out } = await callLogin(true));
+      }
       if (!res.ok || !out.ok)
         throw new Error(out.error || "Could not create the login.");
       setLoginLinked(true);

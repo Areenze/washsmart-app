@@ -934,11 +934,17 @@ export async function adminApproveSettlement(id: string): Promise<void> {
     .maybeSingle();
   if (!s) throw new Error("Settlement not found");
   if ((s as any).status !== "pending") throw new Error("Only pending settlements can be approved");
-  const { error } = await db
+  // m-24: status guard on the UPDATE itself — a racing mark-paid
+  // must never be reverted to "approved" by a stale tab.
+  const { data: updated, error } = await db
     .from("settlements")
     .update({ status: "approved" })
-    .eq("id", id);
+    .eq("id", id)
+    .eq("status", "pending")
+    .select("id");
   if (error) throw error;
+  if (!updated || updated.length === 0)
+    throw new Error("Settlement status changed — refresh and try again.");
   // Ledger entries were moved pending_settlement → settled at generation time.
   await logAdminAction(
     "settlement.approve",
@@ -972,11 +978,17 @@ export async function adminMarkSettlementPaid(
   if (!s) throw new Error("Settlement not found");
   if ((s as any).status !== "approved")
     throw new Error("Only approved settlements can be marked paid");
-  const { error } = await db
+  // m-24: status guard on the UPDATE itself (see approve above).
+  // The ledger close-out below already checks its error.
+  const { data: updated, error } = await db
     .from("settlements")
     .update({ status: "paid", paid_at: new Date().toISOString(), note: reference })
-    .eq("id", id);
+    .eq("id", id)
+    .eq("status", "approved")
+    .select("id");
   if (error) throw error;
+  if (!updated || updated.length === 0)
+    throw new Error("Settlement status changed — refresh and try again.");
   // Close out exactly this settlement's entries — by settlement_id,
   // never by overlapping date window (S-M1: window-based closing
   // cross-contaminated settlements generated in the same month).
@@ -1090,6 +1102,17 @@ export async function saveInspection(input: {
   status: "in_progress" | "passed" | "failed";
 }): Promise<Inspection> {
   const db = getSupabase();
+  // m-27: enforce the inspection lock here, not only in the page UI —
+  // a rejected application must never gain an inspection record.
+  const { data: app, error: appError } = await db
+    .from("partner_applications")
+    .select("status")
+    .eq("ref", input.applicationRef)
+    .maybeSingle();
+  if (appError) throw appError;
+  if (!app) throw new Error("Application not found");
+  if ((app as any).status === "rejected")
+    throw new Error("Cannot save an inspection for a rejected application.");
   const score = inspectionScore(input.checklist);
   const payload = {
     application_ref: input.applicationRef,

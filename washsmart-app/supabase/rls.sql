@@ -1,4 +1,18 @@
 -- ============================================================================
+-- ⛔ DO NOT RE-RUN — STALE BASELINE (m-17, migration_054 era, 2026-12-17)
+-- ----------------------------------------------------------------------------
+-- This file is the ORIGINAL migration 002. The live database is defined
+-- by supabase/migration_003.sql … migration_054.sql, NOT by this file.
+-- Re-running it after those migrations would silently resurrect
+-- superseded definitions (old issue_wash_token / redeem_wash /
+-- approve_partner_application bodies, pre-053 anon-callable login
+-- lookups, etc.). Kept for history / fresh-environment archaeology
+-- only. The two known-dangerous definitions were neutralised in
+-- place (partner_directory no longer selects phone — migration_041;
+-- approval no longer writes the dead ₦2,500 flat rate —
+-- migration_047's ₦1,700 saloon / ₦2,000 SUV), but that does NOT make
+-- the file safe to re-run.
+-- ============================================================================
 -- WashSMART backend migration 002: auth-linked RLS, wash tokens, RPCs
 -- ----------------------------------------------------------------------------
 -- Run AFTER supabase/schema.sql in the Supabase SQL editor (same session ok).
@@ -219,7 +233,7 @@ begin
   values
         (v_pid, v_app.ref, v_app.car_wash_name, v_app.owner_name, v_app.phone,
          v_app.whatsapp, v_app.email,
-         v_pid, 2500,
+         v_pid, 1700,  -- m-17: was dead ₦2,500 flat rate; legacy column = saloon rate (migration_047: saloon ₦1,700 / SUV ₦2,000)
          v_app.address, v_app.area, v_app.lga, v_app.state, v_app.gps,
          v_app.opening_hours, v_app.services,
          coalesce(v_app.wash_bays, 1), v_app.daily_capacity,
@@ -312,8 +326,13 @@ create policy "partners own update" on partners
   for update using (user_id = auth.uid()) with check (user_id = auth.uid());
 create policy "partners admin"      on partners
   for all using (public.is_admin()) with check (public.is_admin());
+-- m-17: phone removed from the directory (migration_041 decision —
+-- partner numbers are not public). NOTE: CREATE OR REPLACE VIEW
+-- cannot drop a middle column on a live DB that still has it;
+-- migration_041 already handled that with DROP + CREATE. This
+-- baseline definition simply no longer re-introduces it.
 create or replace view public.partner_directory as
-  select id, partner_id, name, phone,
+  select id, partner_id, name,
          address, area, lga, state, gps, hours, services,
          bays, daily_capacity, years_operating, staff_count,
          rating, reviews, open_now, status, photos,

@@ -20,16 +20,49 @@ import {
 } from "@/lib/db/store";
 import type { Partner, WashTransaction } from "@/lib/db/types";
 
+/* m-18: a failed load must say so and offer a retry, never spin on
+ * "Loading…" forever. */
+function LoadError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <section className="py-8 text-center">
+      <p className="font-bold text-red-300">
+        We couldn&rsquo;t load your dashboard. Check your connection and try
+        again.
+      </p>
+      <button
+        onClick={onRetry}
+        className="mt-4 rounded-full bg-[#f5f5f5] px-6 py-3 font-bold text-[#0a0a0a]"
+      >
+        Try again
+      </button>
+    </section>
+  );
+}
+
 export default function PartnerDashboard() {
   const [role, setRole] = useState<"owner" | "attendant" | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
     (async () => {
-      const ctx = await currentPartnerSessionContext();
-      if (ctx) setRole(ctx.role);
+      try {
+        setLoadError(false);
+        const ctx = await currentPartnerSessionContext();
+        if (cancelled) return;
+        if (!ctx) throw new Error("No partner session found.");
+        setRole(ctx.role);
+      } catch {
+        if (!cancelled) setLoadError(true);
+      }
     })();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
 
+  if (loadError) return <LoadError onRetry={() => setReloadKey((k) => k + 1)} />;
   if (role === null) {
     return <p className="py-8 text-gray-400">Loading…</p>;
   }
@@ -42,17 +75,31 @@ function AttendantDashboard() {
   const [partner, setPartner] = useState<Partner | null>(null);
   const [staffName, setStaffName] = useState("");
   const [washes, setWashes] = useState<StaffWashToday[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
     (async () => {
-      const ctx = await currentPartnerSessionContext();
-      if (!ctx) return;
-      setPartner(ctx.partner);
-      setStaffName(ctx.staffName ?? "Attendant");
-      setWashes(await staffMyWashesToday().catch(() => []));
+      try {
+        setLoadError(false);
+        const ctx = await currentPartnerSessionContext();
+        if (!ctx) throw new Error("No partner session found.");
+        if (cancelled) return;
+        setPartner(ctx.partner);
+        setStaffName(ctx.staffName ?? "Attendant");
+        const rows = await staffMyWashesToday();
+        if (!cancelled) setWashes(rows);
+      } catch {
+        if (!cancelled) setLoadError(true);
+      }
     })();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
 
+  if (loadError) return <LoadError onRetry={() => setReloadKey((k) => k + 1)} />;
   if (!partner || washes === null) {
     return <p className="py-8 text-gray-400">Loading…</p>;
   }
@@ -123,18 +170,37 @@ function OwnerDashboard() {
   const [stats, setStats] = useState<PartnerStats | null>(null);
   const [recent, setRecent] = useState<WashTransaction[]>([]);
   const [pending, setPending] = useState(0);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
     (async () => {
-      const p = await currentPartnerSession();
-      if (!p) return;
-      setPartner(p);
-      setStats(await partnerStats(p.id));
-      setRecent((await listPartnerTransactions(p.id)).slice(0, 5));
-      setPending(await getPendingSettlement(p.id).then((s) => s?.payable ?? 0).catch(() => 0));
+      try {
+        setLoadError(false);
+        const p = await currentPartnerSession();
+        if (!p) throw new Error("No partner session found.");
+        if (cancelled) return;
+        setPartner(p);
+        const [statsRows, txs, pend] = await Promise.all([
+          partnerStats(p.id),
+          listPartnerTransactions(p.id),
+          getPendingSettlement(p.id),
+        ]);
+        if (cancelled) return;
+        setStats(statsRows);
+        setRecent(txs.slice(0, 5));
+        setPending(pend?.payable ?? 0);
+      } catch {
+        if (!cancelled) setLoadError(true);
+      }
     })();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
 
+  if (loadError) return <LoadError onRetry={() => setReloadKey((k) => k + 1)} />;
   if (!partner || !stats) {
     return <p className="py-8 text-gray-400">Loading…</p>;
   }

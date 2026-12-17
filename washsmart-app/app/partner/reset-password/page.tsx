@@ -2,7 +2,13 @@
 
 /* /partner/reset-password — partner password reset, step 2.
  * Landed on from the emailed reset link (?code=). Exchanges the code for a
- * recovery session, then lets the partner set a new password. */
+ * recovery session, then lets the partner set a new password.
+ *
+ * m-9: an ordinary signed-in session is NOT proof enough on its own —
+ * anyone holding an active session on a shared device could otherwise
+ * permanently change the account password from this URL. Without a
+ * ?code= recovery link, the current password must be re-entered and
+ * verified before the new one is accepted. */
 
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
@@ -30,6 +36,8 @@ function ResetInner() {
   const search = useSearchParams();
   const [ready, setReady] = useState(false);
   const [fatal, setFatal] = useState<string | null>(null);
+  const [needsCurrentPw, setNeedsCurrentPw] = useState(false);
+  const [currentPw, setCurrentPw] = useState("");
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [showPw, setShowPw] = useState(false);
@@ -43,8 +51,8 @@ function ResetInner() {
         if (code) {
           await exchangeCodeForSession(code);
         } else {
-          // Supabase's /verify sometimes establishes the recovery session
-          // via cookies without issuing a ?code=. Accept it when present.
+          // No recovery code: only a signed-in partner who can prove
+          // the CURRENT password may use this page (m-9).
           const {
             data: { session },
           } = await getSupabase().auth.getSession();
@@ -53,6 +61,7 @@ function ResetInner() {
               "This reset link is invalid or has expired. Request a new one."
             );
           }
+          setNeedsCurrentPw(true);
         }
         setReady(true);
       } catch (e) {
@@ -75,8 +84,29 @@ function ResetInner() {
       setError("The two passwords don't match.");
       return;
     }
+    if (needsCurrentPw && !currentPw) {
+      setError("Enter your current password to confirm this change.");
+      return;
+    }
     setSaving(true);
     try {
+      if (needsCurrentPw) {
+        const {
+          data: { session },
+        } = await getSupabase().auth.getSession();
+        const email = session?.user?.email;
+        if (!email) throw new Error("Your session has expired. Sign in again.");
+        const { error: verifyError } =
+          await getSupabase().auth.signInWithPassword({
+            email,
+            password: currentPw,
+          });
+        if (verifyError) {
+          setError("That current password isn't correct.");
+          setSaving(false);
+          return;
+        }
+      }
       const { error } = await getSupabase().auth.updateUser({ password: pw });
       if (error) throw error;
       // End the recovery session; the partner signs in fresh.
@@ -125,7 +155,30 @@ function ResetInner() {
             </p>
           ) : (
             <form onSubmit={submit}>
-              <label className="block text-sm font-bold" htmlFor="new-pw">
+              {needsCurrentPw && (
+                <>
+                  <label className="block text-sm font-bold" htmlFor="current-pw">
+                    Current password
+                  </label>
+                  <input
+                    id="current-pw"
+                    type={showPw ? "text" : "password"}
+                    value={currentPw}
+                    onChange={(e) => setCurrentPw(e.target.value)}
+                    placeholder="Your existing password"
+                    autoComplete="current-password"
+                    className="mt-2 w-full rounded-xl border border-white/10 px-4 py-3 text-sm outline-none focus:border-[#ffffff]"
+                  />
+                  <p className="mt-2 text-xs text-gray-400">
+                    You opened this page without a reset link, so confirm
+                    your current password first.
+                  </p>
+                </>
+              )}
+              <label
+                className={`${needsCurrentPw ? "mt-5 " : ""}block text-sm font-bold`}
+                htmlFor="new-pw"
+              >
                 New password
               </label>
               <div className="relative">

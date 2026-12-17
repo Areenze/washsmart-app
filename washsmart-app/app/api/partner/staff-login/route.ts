@@ -13,17 +13,45 @@
  * which an attendant's auth user never satisfies, and the redeem RPCs
  * stamp every wash with the attendant who scanned it.
  *
- * Brute-force guard: 10 failed attempts against one partner inside 15
- * minutes locks attendant sign-in for that partner until they age out
- * (staff_login_attempts, service-role only). The error is deliberately
- * generic — it never says whether the partner or the PIN was wrong.
+ * Brute-force guard (m-35): the primary lockout is per IP + partner
+ * (10 failures / 15 min), so one attacker cannot lock a whole shop's
+ * attendants out — Partner IDs are sequential and printed on signage.
+ * A higher per-partner ceiling in staff_login_attempts (service-role
+ * only) remains as a distributed-guessing backstop. The per-IP log is
+ * in-memory/per-instance (same pattern as lib/bank-guard); a durable
+ * ip column on staff_login_attempts would make it exact. The error
+ * is deliberately generic — it never says whether the partner or the
+ * PIN was wrong.
  */
 
 import { adminClient } from "@/lib/supabase-admin";
 import { isValidPin, verifyPin } from "@/lib/staff-pin";
 
-const MAX_ATTEMPTS = 10;
+const MAX_ATTEMPTS_PER_IP = 10;
+const MAX_ATTEMPTS_PER_PARTNER = 50;
 const WINDOW_MINUTES = 15;
+
+/* Per-IP failure log (m-35), keyed `${ip}|${partnerId}`. */
+const ipFailures = new Map<string, number[]>();
+function clientIp(request: Request): string {
+  return (
+    (request.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() ||
+    request.headers.get("x-real-ip")?.trim() ||
+    "unknown"
+  );
+}
+function ipFailureCount(key: string): number {
+  const cutoff = Date.now() - WINDOW_MINUTES * 60_000;
+  const kept = (ipFailures.get(key) ?? []).filter((t) => t >= cutoff);
+  if (kept.length) ipFailures.set(key, kept);
+  else ipFailures.delete(key);
+  return kept.length;
+}
+function recordIpFailure(key: string) {
+  const arr = ipFailures.get(key) ?? [];
+  arr.push(Date.now());
+  ipFailures.set(key, arr);
+}
 
 const genericFail = () =>
   Response.json(
@@ -55,7 +83,17 @@ export async function POST(request: Request) {
     if (pErr) throw pErr;
     if (!partner || partner.status !== "approved") return genericFail();
 
-    // Lockout: too many recent failures against this partner.
+    // Lockout (m-35): this IP first, then the per-partner ceiling.
+    const ipKey = `${clientIp(request)}|${partner.id}`;
+    if (ipFailureCount(ipKey) >= MAX_ATTEMPTS_PER_IP)
+      return Response.json(
+        {
+          ok: false,
+          error:
+            "Too many failed attempts from this connection. Attendant sign-in is paused for a few minutes — ask the owner to sign in.",
+        },
+        { status: 429 }
+      );
     const since = new Date(
       Date.now() - WINDOW_MINUTES * 60_000
     ).toISOString();
@@ -64,7 +102,7 @@ export async function POST(request: Request) {
       .select("id", { count: "exact", head: true })
       .eq("partner_id", partner.id)
       .gte("attempted_at", since);
-    if ((count ?? 0) >= MAX_ATTEMPTS)
+    if ((count ?? 0) >= MAX_ATTEMPTS_PER_PARTNER)
       return Response.json(
         {
           ok: false,
@@ -85,11 +123,13 @@ export async function POST(request: Request) {
       verifyPin(pin, s.pin_hash)
     );
     if (!match || !match.user_id) {
+      recordIpFailure(ipKey);
       await admin
         .from("staff_login_attempts")
         .insert({ partner_id: partner.id });
       return genericFail();
     }
+    ipFailures.delete(ipKey);
 
     // Mint a one-time magic-link token for the attendant's auth user.
     const { data: linkData, error: linkErr } =

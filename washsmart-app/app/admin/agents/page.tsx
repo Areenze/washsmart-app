@@ -92,8 +92,17 @@ export default function AdminAgentsPage() {
       !window.confirm(`Deactivate agent ${a.code} (${a.name})?`)
     )
       return;
-    await setAgentStatus(a.id, next);
-    await load();
+    // m-28: surface failures instead of an unhandled rejection.
+    setError(null);
+    try {
+      await setAgentStatus(a.id, next);
+      await load();
+    } catch (err: any) {
+      setError(
+        friendlyDbError(err) ||
+          `Could not ${next === "active" ? "activate" : "deactivate"} agent ${a.code}.`
+      );
+    }
   };
 
   const startEdit = (a: AgentOverviewRow) => {

@@ -69,6 +69,8 @@ function PayInner() {
   // Tracks whether a payment callback is being verified, so closing the
   // Paystack window mid-verification isn't treated as a cancel.
   const verifyingRef = useRef(false);
+  // m-2: retry counter for a failed plan load (see effect below).
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
     (async () => {
@@ -78,8 +80,21 @@ function PayInner() {
         router.replace(`/app/checkout?plan=${planId}`);
         return;
       }
-      const plans = await getPlans();
-      const foundPlan = plans.find((p) => p.id === planId) ?? plans[1] ?? plans[0];
+      setPhase("loading");
+      setError(null);
+      let foundPlan: Plan | undefined;
+      try {
+        const plans = await getPlans();
+        foundPlan = plans.find((p) => p.id === planId) ?? plans[1] ?? plans[0];
+      } catch {
+        foundPlan = undefined;
+      }
+      if (!foundPlan) {
+        // m-2: was an infinite "Loading…" — surface it with a retry.
+        setError("Couldn't load this plan. Check your connection and try again — no payment has been taken.");
+        setPhase("error");
+        return;
+      }
       setPlan(foundPlan);
       try {
         const prof = await getProfile();
@@ -111,7 +126,7 @@ function PayInner() {
       } catch { /* storage unavailable — webhook still covers us */ }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadAttempt]);
 
   const finalAmount = plan ? Math.max(0, plan.amount - (promo?.discountNaira ?? 0)) : 0;
 
@@ -311,7 +326,20 @@ function PayInner() {
   if (phase === "loading" || !plan) {
     return (
       <section className="mx-auto max-w-xl px-5 py-8">
-        <p className="text-gray-400">Loading…</p>
+        {phase === "error" && !plan ? (
+          <div className="rounded-3xl bg-[#111a14] p-7 text-center shadow-sm">
+            <p className="font-bold">Couldn&apos;t load this plan.</p>
+            <p className="mt-2 text-sm text-gray-400">{error}</p>
+            <button
+              onClick={() => setLoadAttempt((a) => a + 1)}
+              className="mt-5 w-full rounded-full bg-[#20a957] py-3 font-bold text-white transition-all duration-200 hover:bg-[#1a8a47]"
+            >
+              Try again
+            </button>
+          </div>
+        ) : (
+          <p className="text-gray-400">Loading…</p>
+        )}
       </section>
     );
   }

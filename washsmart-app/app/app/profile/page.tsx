@@ -49,14 +49,22 @@ export default function ProfilePage() {
   const [carLimit, setCarLimit] = useState(4);
   const [swapStatus, setSwapStatus] = useState<VehicleSwapStatus | null>(null);
   const [vehicleError, setVehicleError] = useState<string | null>(null);
+  // m-3: a failed load must not masquerade as blank defaults / no vehicles.
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
     (async () => {
-      const p = (await getProfile()) ?? { name: "", email: "", phone: "" };
-      setProfile(p);
-      setOriginalPhone(normalizePhone(p.phone) ?? p.phone);
-      setVehicles(await getVehicles());
-      setSubscription(await getMySubscription());
+      setLoadError(false);
+      try {
+        const p = (await getProfile()) ?? { name: "", email: "", phone: "" };
+        setProfile(p);
+        setOriginalPhone(normalizePhone(p.phone) ?? p.phone);
+        setVehicles(await getVehicles());
+        setSubscription(await getMySubscription());
+      } catch {
+        setLoadError(true);
+      }
       setCarLimit(await getMyCarLimit().catch(() => 4));
       setSwapStatus(await getVehicleSwapStatus().catch(() => null));
       // Error-aware admin check: a failed check keeps the previous value so
@@ -79,7 +87,7 @@ export default function ProfilePage() {
         /* keep previous */
       }
     })();
-  }, []);
+  }, [loadAttempt]);
 
   const resendEmailVerification = async () => {
     if (!authEmail) return;
@@ -118,8 +126,17 @@ export default function ProfilePage() {
     window.setTimeout(() => setSaved(false), 2500);
   };
 
+  // m-4: the first/only car must carry a plate (onboarding enforces this;
+  // Profile used to bypass it, and plate-less cars skip uniqueness checks).
+  const firstCarNeedsPlate =
+    vehicles.length === 0 && newVehicle.plate.trim().length === 0;
+
   const addVehicle = async () => {
     if (newVehicle.label.trim().length < 2) return;
+    if (firstCarNeedsPlate) {
+      setVehicleError("Please add the plate number for your first car.");
+      return;
+    }
     const v: Vehicle = {
       id: `v-${Date.now().toString(36)}`,
       label: newVehicle.label.trim(),
@@ -176,6 +193,21 @@ export default function ProfilePage() {
         ← Back
       </Link>
       <SectionTitle>Profile</SectionTitle>
+
+      {loadError && (
+        <div className="mb-6 rounded-3xl border border-red-400/40 bg-red-500/10 p-5">
+          <p className="text-sm font-semibold text-red-400">
+            Couldn&apos;t load your profile just now — what&apos;s shown below
+            may be incomplete.
+          </p>
+          <button
+            onClick={() => setLoadAttempt((a) => a + 1)}
+            className="mt-3 rounded-full border border-white/10 px-5 py-2 text-sm font-bold text-gray-300 transition-all duration-200 hover:border-white/25"
+          >
+            Try again
+          </button>
+        </div>
+      )}
 
       {showAdmin && (
         <Link
@@ -309,7 +341,9 @@ export default function ProfilePage() {
         )}
         {vehicles.length === 0 ? (
           <p className="mt-3 text-sm text-gray-400">
-            No vehicles added yet.
+            {loadError
+              ? "Couldn't load your vehicles — try again above."
+              : "No vehicles added yet."}
           </p>
         ) : (
           <div className="mt-4 space-y-3">
@@ -365,7 +399,11 @@ export default function ProfilePage() {
           <input
             value={newVehicle.plate}
             onChange={(e) => setNewVehicle({ ...newVehicle, plate: e.target.value })}
-            placeholder="Plate, e.g. LAG-123-AB"
+            placeholder={
+              vehicles.length === 0
+                ? "Plate (required), e.g. LAG-123-AB"
+                : "Plate, e.g. LAG-123-AB"
+            }
             className={inputClass(false)}
           />
           <input
@@ -403,7 +441,9 @@ export default function ProfilePage() {
         <button
           onClick={addVehicle}
           disabled={
-            newVehicle.label.trim().length < 2 || vehicles.length >= carLimit
+            newVehicle.label.trim().length < 2 ||
+            firstCarNeedsPlate ||
+            vehicles.length >= carLimit
           }
           className="mt-3 rounded-full border border-[#20a957] px-5 py-2.5 transition-all duration-200 hover:bg-[#20a957]/10 text-sm font-bold text-[#48d87c] disabled:opacity-40"
         >

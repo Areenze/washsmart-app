@@ -93,18 +93,50 @@ export default function EarningsPage() {
   const [pending, setPending] = useState<PendingSettlement | null>(null);
   const [past, setPast] = useState<Settlement[]>([]);
   const [lifetime, setLifetime] = useState({ washes: 0, paid: 0 });
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
     (async () => {
-      const p = await currentPartnerSession();
-      if (!p) return;
-      setPartner(p);
-      setPending(await getPendingSettlement(p.id));
-      setPast(await listSettlements(p.id));
-      setLifetime(await lifetimeSettled(p.id));
+      try {
+        setLoadError(null);
+        const p = await currentPartnerSession();
+        if (!p) throw new Error("No partner session found.");
+        if (cancelled) return;
+        setPartner(p);
+        const [pend, pastRows, life] = await Promise.all([
+          getPendingSettlement(p.id),
+          listSettlements(p.id),
+          lifetimeSettled(p.id),
+        ]);
+        if (cancelled) return;
+        setPending(pend);
+        setPast(pastRows);
+        setLifetime(life);
+      } catch {
+        if (!cancelled)
+          setLoadError("We couldn't load your earnings. Check your connection and try again.");
+      }
     })();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
 
+  if (loadError) {
+    return (
+      <section className="py-8 text-center">
+        <p className="font-bold text-red-300">{loadError}</p>
+        <button
+          onClick={() => setReloadKey((k) => k + 1)}
+          className="mt-4 rounded-full bg-[#f5f5f5] px-6 py-3 font-bold text-[#0a0a0a]"
+        >
+          Try again
+        </button>
+      </section>
+    );
+  }
   if (!partner || !pending) {
     return <p className="py-8 text-gray-400">Loading…</p>;
   }
@@ -201,7 +233,7 @@ export default function EarningsPage() {
           {past.map((s) => (
             <Card key={s.id}>
               <div className="flex items-start justify-between gap-3">
-                <div>
+                <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold text-[#48d87c]">
                     ✓ Settlement Paid
                   </p>
@@ -213,7 +245,7 @@ export default function EarningsPage() {
                   </p>
                   <p className="text-sm text-gray-400">
                     Reference:{" "}
-                    <span className="font-mono font-bold text-gray-200">
+                    <span className="break-all font-mono font-bold text-gray-200 [overflow-wrap:anywhere]">
                       {s.id}
                     </span>
                   </p>
@@ -222,8 +254,8 @@ export default function EarningsPage() {
                   Paid
                 </span>
               </div>
-              <div className="mt-4 grid grid-cols-3 gap-2 border-t pt-4 text-center">
-                <div>
+              <div className="mt-4 grid grid-cols-2 gap-2 border-t pt-4 text-center min-[400px]:grid-cols-3">
+                <div className="col-span-2 min-w-0 min-[400px]:col-span-1">
                   <p className="text-xs text-gray-500">Period</p>
                   <p className="text-sm font-bold">{s.period}</p>
                 </div>

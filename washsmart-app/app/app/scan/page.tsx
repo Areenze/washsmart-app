@@ -1,6 +1,7 @@
 "use client";
 
-/* /app/scan — "My Wash QR": rotating time-boxed token (60s) drawn as a
+/* /app/scan — "My Wash QR": rotating time-boxed token (300s, matching
+ * TOKEN_TTL_MS) drawn as a
  * real QR. The token is partner-agnostic — whichever partner scans it is
  * recorded at redemption time. An optional ?partner= only personalizes the
  * "present at …" line.
@@ -65,14 +66,10 @@ function ScanInner() {
     })();
   }, [partnerId, mint]);
 
-  // Countdown ticker; auto-refresh the token when it expires.
+  // Countdown ticker only — no network polling (m-1). The wash summary
+  // refreshes on focus/visibility return below; token expiry re-mints.
   useEffect(() => {
-    const id = window.setInterval(async () => {
-      setNow(Date.now());
-      const summary = await getWashSummary();
-      setSubscription(summary.primary);
-      setTotalRemaining(summary.totalRemaining);
-    }, 1000);
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -84,16 +81,23 @@ function ScanInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remainingMs]);
 
-  // Refresh subscription when the tab regains focus (partner may have
-  // redeemed a wash while this screen was open).
+  // Refresh subscription when the tab regains focus / visibility (partner
+  // may have redeemed a wash while this screen was open or backgrounded).
   useEffect(() => {
-    const onFocus = async () => {
+    const refresh = async () => {
       const summary = await getWashSummary();
       setSubscription(summary.primary);
       setTotalRemaining(summary.totalRemaining);
     };
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, []);
 
   const outOfWashes = totalRemaining <= 0;
@@ -146,7 +150,8 @@ function ScanInner() {
             <div className="mx-auto mt-4 flex max-w-xs items-center justify-between rounded-full bg-[#111a14]/10 px-4 py-2 text-sm">
               <span className="text-white/70">Refreshes in</span>
               <span className="font-mono font-bold text-[#65e28e]">
-                0:{String(remainingSec).padStart(2, "0")}
+                {Math.floor(remainingSec / 60)}:
+                {String(remainingSec % 60).padStart(2, "0")}
               </span>
             </div>
 

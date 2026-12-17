@@ -57,8 +57,11 @@ export async function POST(request: Request) {
         { status: 403 }
       );
 
-    const { partnerId } = (await request.json().catch(() => ({}))) as {
+    const { partnerId, confirmLink } = (await request
+      .json()
+      .catch(() => ({}))) as {
       partnerId?: string;
+      confirmLink?: boolean;
     };
     if (!partnerId)
       return Response.json(
@@ -113,6 +116,49 @@ export async function POST(request: Request) {
       if (data.users.length < 200) break;
     }
 
+    // m-16: never silently auto-link a PRE-EXISTING auth account to
+    // this partner. That email may belong to a subscriber, an agent,
+    // an admin or another partner — linking would hand that account
+    // the partner's money views. Refuse unless the admin explicitly
+    // confirms (confirmLink) after checking whose account it is.
+    // Re-sending for an already-linked partner is unaffected.
+    if (userId && partner.user_id !== userId && confirmLink !== true) {
+      const [agentRow, otherPartner, profile] = await Promise.all([
+        admin.from("agents").select("code").eq("user_id", userId).maybeSingle(),
+        admin
+          .from("partners")
+          .select("partner_id")
+          .eq("user_id", userId)
+          .neq("id", partner.id)
+          .maybeSingle(),
+        admin
+          .from("profiles")
+          .select("id,is_admin")
+          .eq("id", userId)
+          .maybeSingle(),
+      ]);
+      const role = agentRow.data
+        ? `a field agent (${(agentRow.data as any).code})`
+        : otherPartner.data
+          ? `another partner (${(otherPartner.data as any).partner_id})`
+          : (profile.data as any)?.is_admin
+            ? "an admin"
+            : profile.data
+              ? "an existing WashSMART account (subscriber)"
+              : "an existing WashSMART account";
+      return Response.json(
+        {
+          ok: false,
+          needsConfirmation: true,
+          error:
+            `The email ${email} already belongs to ${role}. ` +
+            `Linking it would give that account full access to this partner's earnings. ` +
+            `Only confirm if you have verified it is the same person.`,
+        },
+        { status: 409 }
+      );
+    }
+
     // …or create it (confirmed, passwordless until the partner sets one).
     if (!userId) {
       const { data, error } = await admin.auth.admin.createUser({
@@ -140,14 +186,15 @@ export async function POST(request: Request) {
       linked = true;
     }
 
-    // Fresh set-password link (recovery flow, same landing as
-    // /partner/forgot-password).
+    // Fresh set-password link (recovery flow). m-38: canonical
+    // partner door, same as /partner/forgot-password — one door per
+    // role, so a redirect-allowlist change can't kill one flow only.
     const { data: linkData, error: linkErr } =
       await admin.auth.admin.generateLink({
         type: "recovery",
         email,
         options: {
-          redirectTo: "https://washsmart.ng/partner/reset-password",
+          redirectTo: "https://partner.washsmart.ng/partner/reset-password",
         },
       });
     if (linkErr) throw linkErr;

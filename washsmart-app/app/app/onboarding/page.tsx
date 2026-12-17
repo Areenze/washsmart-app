@@ -101,9 +101,27 @@ function OnboardingInner() {
   const setDraft = (i: number, patch: Partial<Draft>) =>
     setDrafts((ds) => ds.map((d, j) => (j === i ? { ...d, ...patch } : d)));
 
+  // m-5: a completely-empty optional draft (accidentally added) is ignored
+  // instead of blocking Continue; a partially-filled one still must be
+  // completed. Plate gets a minimal format check (letters + digits,
+  // 5–10 chars ignoring spaces/hyphens) so "X" no longer passes.
+  const isEmptyDraft = (d: Draft) =>
+    !d.id &&
+    d.label.trim() === "" &&
+    d.plate.trim() === "" &&
+    d.color.trim() === "";
+  const plateOk = (plate: string) => {
+    const compact = plate.toUpperCase().replace(/[\s-]/g, "");
+    return (
+      /^[A-Z0-9]{5,10}$/.test(compact) &&
+      /[A-Z]/.test(compact) &&
+      /[0-9]/.test(compact)
+    );
+  };
   const validDraft = (d: Draft) =>
-    d.label.trim().length >= 2 && d.plate.trim().length >= 1;
-  const allValid = drafts.length > 0 && drafts.every(validDraft);
+    d.label.trim().length >= 2 && plateOk(d.plate);
+  const activeDrafts = drafts.filter((d) => !isEmptyDraft(d));
+  const allValid = activeDrafts.length > 0 && activeDrafts.every(validDraft);
   const areaOk = area.trim().length >= 2;
   const canContinue = allValid && areaOk;
 
@@ -113,7 +131,7 @@ function OnboardingInner() {
     if (!canContinue) return;
     setSaving(true);
     try {
-      const vehicles: Vehicle[] = drafts.map((d, i) => ({
+      const vehicles: Vehicle[] = activeDrafts.map((d, i) => ({
         id: d.id ?? `draft-${i}`,
         label: d.label.trim(),
         plate: d.plate.trim().toUpperCase(),
@@ -192,7 +210,7 @@ function OnboardingInner() {
                   onChange={(e) => setDraft(i, { label: e.target.value })}
                   placeholder="e.g. Toyota Camry"
                   className={inputClass(
-                    touched && d.label.trim().length < 2
+                    touched && !isEmptyDraft(d) && d.label.trim().length < 2
                   )}
                 />
               </div>
@@ -206,7 +224,7 @@ function OnboardingInner() {
                     onChange={(e) => setDraft(i, { plate: e.target.value })}
                     placeholder="e.g. LND 123 XY"
                     className={inputClass(
-                      touched && d.plate.trim().length < 1
+                      touched && !isEmptyDraft(d) && !plateOk(d.plate)
                     )}
                   />
                 </div>
@@ -282,8 +300,9 @@ function OnboardingInner() {
 
       {touched && !canContinue && (
         <p className="mt-4 text-sm font-semibold text-red-400">
-          Please complete each vehicle (make, model and plate number) and your
-          area to continue.
+          Please complete each vehicle (make, model and a valid plate
+          number, e.g. LND 123 XY) and your area to continue. A completely
+          blank extra vehicle is ignored.
         </p>
       )}
       {error && (

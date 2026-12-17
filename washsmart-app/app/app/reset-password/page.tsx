@@ -2,8 +2,10 @@
 
 /* /app/reset-password — subscriber password reset, step 2.
  * Landed on from the emailed reset link (?code=). Exchanges the code for a
- * recovery session (or accepts the cookie-established session), then lets
- * the subscriber set a new password. */
+ * recovery session, then lets the subscriber set a new password. An
+ * ordinary signed-in session is NOT enough (m-9, same pattern as the
+ * agent door): on a shared device, whoever holds an active session must
+ * not be able to change that account's password from this URL. */
 
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
@@ -40,20 +42,12 @@ function ResetInner() {
     (async () => {
       try {
         const code = search.get("code");
-        if (code) {
-          await exchangeCodeForSession(code);
-        } else {
-          // Supabase's /verify sometimes establishes the recovery session
-          // via cookies without issuing a ?code=. Accept it when present.
-          const {
-            data: { session },
-          } = await getSupabase().auth.getSession();
-          if (!session) {
-            throw new Error(
-              "This reset link is invalid or has expired. Request a new one."
-            );
-          }
+        if (!code) {
+          throw new Error(
+            "This page only works from the reset link we email you. Request a new one below."
+          );
         }
+        await exchangeCodeForSession(code);
         setReady(true);
       } catch (e) {
         setFatal(e instanceof Error ? e.message : "This reset link didn't work.");

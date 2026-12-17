@@ -40,7 +40,7 @@ const FAILURE_COPY: Record<RedeemFailure, string> = {
   "vehicle-required": "Select the car being washed first — the payout rate depends on it.",
 };
 
-type Phase = "checking" | "checklist" | "approving" | "approved" | "rejected";
+type Phase = "checking" | "checklist" | "approving" | "approved" | "rejected" | "load-error";
 
 export default function VerifyPage() {
   return (
@@ -75,10 +75,14 @@ function VerifyInner() {
   // subscriber's registered cars is in the bay sets the payout rate.
   const [vehicles, setVehicles] = useState<SubscriberVehicle[]>([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [approveError, setApproveError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     window.setTimeout(async () => {
+     try {
       if (!token && !viaCode) {
         // Landed here with no usable credential — reject without an RPC
         // call (a blank code lookup would count as a failed attempt).
@@ -111,19 +115,36 @@ function VerifyInner() {
         setFailure(check.failure);
         setPhase("rejected");
       }
+     } catch {
+      // m-18: a thrown load must not sit on the checklist/spinner.
+      if (!cancelled) {
+        setLoadError(
+          "We couldn't verify this wash right now. Check your connection and try again."
+        );
+        setPhase("load-error");
+      }
+     }
     }, 900);
     return () => {
       cancelled = true;
     };
-  }, [token, code, viaCode]);
+  }, [token, code, viaCode, reloadKey]);
 
   const approve = async () => {
-    const ctx = await currentPartnerSessionContext();
-    if (!ctx) return;
+    setApproveError(null);
+    const ctx = await currentPartnerSessionContext().catch(() => null);
+    if (!ctx) {
+      // m-18: was a silent return that left the checklist dead.
+      setApproveError(
+        "Your partner session couldn't be confirmed. Sign in again, then re-scan the customer's code."
+      );
+      return;
+    }
     const partner = ctx.partner;
     const isAttendant = ctx.role === "attendant";
     setPhase("approving");
     window.setTimeout(async () => {
+     try {
       const res = token
         ? await redeemWash(token, partner.id, selectedVehicleId)
         : await redeemWashByCode(code, partner.id, selectedVehicleId);
@@ -161,7 +182,7 @@ function VerifyInner() {
             subscribersServed: 0,
           });
         } else {
-          setStats(await partnerStats(partner.id));
+          setStats(await partnerStats(partner.id).catch(() => null));
         }
         setPhase("approved");
         // The partner notification links to the full history, which is
@@ -184,6 +205,15 @@ function VerifyInner() {
         setFailure(res.reason);
         setPhase("rejected");
       }
+     } catch {
+      // m-18: never spin on "Recording wash…" after a thrown redeem.
+      // The token is single-use, so if the wash did record, a retry
+      // will say it was already used rather than double-counting.
+      setApproveError(
+        "Something went wrong recording this wash. Check your connection and tap Approve Wash again — if it already recorded, you'll be told the code was used."
+      );
+      setPhase("checklist");
+     }
     }, 1000);
   };
 
@@ -202,6 +232,25 @@ function VerifyInner() {
           <p className="mt-5 font-bold">
             {viaCode ? "Verifying code…" : "Verifying QR code…"}
           </p>
+        </div>
+      )}
+
+      {phase === "load-error" && (
+        <div className="rounded-3xl bg-[#151515] p-8 text-center shadow-sm">
+          <h1 className="text-2xl font-bold">Couldn&rsquo;t Verify</h1>
+          <p className="mx-auto mt-3 max-w-sm text-sm text-gray-400">
+            {loadError}
+          </p>
+          <button
+            onClick={() => {
+              setLoadError(null);
+              setPhase("checking");
+              setReloadKey((k) => k + 1);
+            }}
+            className="mt-6 rounded-full bg-[#f5f5f5] px-6 py-3 font-bold text-[#0a0a0a]"
+          >
+            Try again
+          </button>
         </div>
       )}
 
@@ -332,6 +381,11 @@ function VerifyInner() {
             </p>
           )}
 
+          {approveError && (
+            <p className="mt-4 rounded-xl bg-red-500/10 p-3 text-sm font-semibold text-red-300">
+              {approveError}
+            </p>
+          )}
           <div className="mt-6 flex gap-3">
             <Link
               href="/partner/scan"

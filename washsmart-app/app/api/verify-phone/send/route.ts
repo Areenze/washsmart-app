@@ -1,15 +1,22 @@
 /* POST /api/verify-phone/send — send a Termii OTP to the caller's number.
  *
  * Body: { phone }. The phone is normalized to E.164 server-side; Termii gets
- * it without the leading +. Rate-limited: max 5 sends per user per hour.
+ * it without the leading +. Rate-limited: max 5 sends per user per hour
+ * AND max 3 sends per destination number per hour across all accounts
+ * (m-36 — accounts are free, so a per-account cap alone lets anyone
+ * text arbitrary numbers at WashSMART's Termii expense). The
+ * per-number count reads phone_verifications via the service role
+ * (RLS only lets a user see their own rows).
  * The Termii pin_id is stored server-side — the browser never sees it.
  */
 
 import { userClient } from "@/lib/api-auth";
+import { adminClient } from "@/lib/supabase-admin";
 import { normalizePhone } from "@/lib/phone";
 import { sendOtp } from "@/lib/termii";
 
 const MAX_SENDS_PER_HOUR = 5;
+const MAX_SENDS_PER_NUMBER_PER_HOUR = 3;
 
 export async function POST(request: Request) {
   const auth = await userClient(request);
@@ -42,6 +49,38 @@ export async function POST(request: Request) {
   if ((count ?? 0) >= MAX_SENDS_PER_HOUR) {
     return Response.json(
       { ok: false, error: "Too many codes sent. Please wait a while and try again." },
+      { status: 429 }
+    );
+  }
+
+  // m-36: per-destination cap across ALL accounts.
+  const admin = adminClient();
+  if (!admin) {
+    console.error("verify-phone/send: SUPABASE_SERVICE_ROLE_KEY not configured");
+    return Response.json(
+      { ok: false, error: "Could not send the code. Please try again." },
+      { status: 500 }
+    );
+  }
+  const { count: numberCount, error: numberCountError } = await admin
+    .from("phone_verifications")
+    .select("id", { count: "exact", head: true })
+    .eq("phone", e164)
+    .gte("created_at", hourAgo);
+  if (numberCountError) {
+    console.error("verify-phone/send: per-number count failed", numberCountError);
+    return Response.json(
+      { ok: false, error: "Could not send the code. Please try again." },
+      { status: 500 }
+    );
+  }
+  if ((numberCount ?? 0) >= MAX_SENDS_PER_NUMBER_PER_HOUR) {
+    return Response.json(
+      {
+        ok: false,
+        error:
+          "Too many codes have been sent to that number. Please wait a while and try again.",
+      },
       { status: 429 }
     );
   }

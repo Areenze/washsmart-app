@@ -1,4 +1,18 @@
 -- ============================================================================
+-- ⛔ DO NOT RE-RUN — STALE BASELINE (m-17, migration_054 era, 2026-12-17)
+-- ----------------------------------------------------------------------------
+-- This is the ORIGINAL schema snapshot. The live database is defined
+-- by supabase/migration_003.sql … migration_054.sql (plus rls.sql as
+-- migration 002), NOT by this file; columns, policies and functions
+-- have moved on in dozens of places since. Re-running it against the
+-- live database would at best no-op on `create table if not exists`
+-- and at worst resurrect superseded outline policies. Kept for
+-- history / fresh-environment archaeology only. Known-dangerous
+-- definitions were neutralised in place (settlement rates already
+-- ₦1,700/₦2,000 per migration_047; terms_accepted_at no longer
+-- defaults to now() per m-10/migration_054), but that does NOT make
+-- the file safe to re-run.
+-- ============================================================================
 -- WashSMART production Postgres schema (Supabase)
 -- ----------------------------------------------------------------------------
 -- This is the production target for the demo data layer in lib/db/.
@@ -41,7 +55,7 @@ create table if not exists partner_applications (
   status            text not null default 'pending'
                     check (status in ('pending','approved','rejected','suspended')),
   submitted_at      timestamptz not null default now(),
-  terms_accepted_at timestamptz default now(),  -- migration_034: partner-terms acceptance stamp
+  terms_accepted_at timestamptz,  -- partner-terms acceptance stamp; NO default (m-10/migration_054: stamped only by explicit checkbox action)
 
   -- business information
   car_wash_name     text not null,

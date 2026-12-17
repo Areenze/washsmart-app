@@ -11,6 +11,7 @@
 
 import { getSupabase } from "./supabase";
 import { identitySignIn, signOut } from "./store";
+import { logAdminAction } from "./admin";
 import type {
   Agent,
   AgentApplication,
@@ -118,14 +119,20 @@ async function agentSessionOwned(
 ): Promise<boolean> {
   const { data, error } = await getSupabase()
     .from("agents")
-    .select("user_id")
+    .select("user_id,status")
     .eq("id", id)
     .maybeSingle();
   if (error) {
     if (strict) throw error;
     return false;
   }
-  return !!data && (data as any).user_id === userId;
+  // m-21: deactivation must end the live session too, not just block
+  // new logins.
+  return (
+    !!data &&
+    (data as any).user_id === userId &&
+    (data as any).status === "active"
+  );
 }
 
 export async function currentAgentSession(): Promise<Agent | undefined> {
@@ -218,7 +225,14 @@ export async function createAgent(
     .select()
     .single();
   if (error) throw error;
-  return mapAgent(data);
+  const agent = mapAgent(data);
+  await logAdminAction(
+    "agent.create",
+    "agent",
+    agent.id,
+    `Created agent ${agent.code} (${agent.name})`
+  );
+  return agent;
 }
 
 /** Activate / deactivate an agent. Admin only (RLS). */
@@ -226,11 +240,20 @@ export async function setAgentStatus(
   id: string,
   status: "active" | "inactive"
 ): Promise<void> {
-  const { error } = await getSupabase()
+  const { data, error } = await getSupabase()
     .from("agents")
     .update({ status })
-    .eq("id", id);
+    .eq("id", id)
+    .select("code,name")
+    .maybeSingle();
   if (error) throw error;
+  if (!data) throw new Error("Agent not found");
+  await logAdminAction(
+    status === "active" ? "agent.activate" : "agent.deactivate",
+    "agent",
+    id,
+    `${status === "active" ? "Activated" : "Deactivated"} agent ${(data as any).code} (${(data as any).name})`
+  );
 }
 
 /** Update an agent's name / phone. Admin only (RLS). */
@@ -238,11 +261,20 @@ export async function updateAgent(
   id: string,
   fields: { name: string; phone: string }
 ): Promise<void> {
-  const { error } = await getSupabase()
+  const { data, error } = await getSupabase()
     .from("agents")
     .update({ name: fields.name.trim(), phone: fields.phone.trim() })
-    .eq("id", id);
+    .eq("id", id)
+    .select("code")
+    .maybeSingle();
   if (error) throw error;
+  if (!data) throw new Error("Agent not found");
+  await logAdminAction(
+    "agent.update",
+    "agent",
+    id,
+    `Updated agent ${(data as any).code} details (name/phone)`
+  );
 }
 
 /** Link an auth user to an agent (activates their login). Admin only (RLS). */
@@ -251,9 +283,18 @@ export async function linkAgentLogin(
   userId: string,
   email: string
 ): Promise<void> {
-  const { error } = await getSupabase()
+  const { data, error } = await getSupabase()
     .from("agents")
     .update({ user_id: userId.trim(), email: email.trim() })
-    .eq("id", id);
+    .eq("id", id)
+    .select("code,name")
+    .maybeSingle();
   if (error) throw error;
+  if (!data) throw new Error("Agent not found");
+  await logAdminAction(
+    "agent.link_login",
+    "agent",
+    id,
+    `Linked login ${email.trim()} to agent ${(data as any).code} (${(data as any).name})`
+  );
 }
