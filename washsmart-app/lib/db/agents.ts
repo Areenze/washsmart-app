@@ -10,7 +10,7 @@
  */
 
 import { getSupabase } from "./supabase";
-import { signOut } from "./store";
+import { identitySignIn, signOut } from "./store";
 import type {
   Agent,
   AgentApplication,
@@ -64,21 +64,17 @@ export async function agentLogin(
   identifier: string,
   password: string
 ): Promise<AgentLoginResult> {
-  const sb = getSupabase();
-  const { data: lookup, error: lookupError } = await sb.rpc(
-    "agent_login_lookup_identity",
-    { p_identity: identifier.trim() }
-  );
-  if (lookupError || !lookup || lookup.length === 0) {
-    return { ok: false, reason: "unknown-identity" };
+  // G-M2: server-side resolution — agent codes are sequential, so the
+  // old anon RPC was an email-harvesting oracle.
+  const res = await identitySignIn("agent", identifier, password);
+  if (!res.ok) {
+    return {
+      ok: false,
+      reason:
+        res.reason === "unknown-identity" ? "unknown-identity" : "wrong-password",
+    };
   }
-  const { email, id } = lookup[0] as { email: string; id: string };
-  if (!email) return { ok: false, reason: "no-password" };
-  const { error: signInError } = await sb.auth.signInWithPassword({
-    email,
-    password,
-  });
-  if (signInError) return { ok: false, reason: "wrong-password" };
+  const id = res.id;
   if (isBrowser()) {
     try {
       window.localStorage.setItem(AGENT_SESSION_KEY, id);

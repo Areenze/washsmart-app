@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import {
   getProfile,
   isEmailRegistered,
+  resendConfirmationByIdentity,
   resendConfirmationEmail,
   sendSignInLink,
   setVerifyPending,
@@ -62,9 +63,10 @@ export default function LoginPage() {
   }, [router]);
 
   // Notify, then automatically continue to the app (the inbox link finishes
-  // sign-in whenever they click it).
+  // sign-in whenever they click it). Applies to BOTH the magic-link "sent"
+  // step and the not-confirmed "verify" step — never trap (P-M3).
   useEffect(() => {
-    if (step !== "sent") return;
+    if (step !== "sent" && step !== "verify") return;
     const t = window.setTimeout(() => router.push(nextPath()), 4500);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -93,6 +95,7 @@ export default function LoginPage() {
     }
     if (res.reason === "not-confirmed") {
       setResolvedEmail(res.resolvedEmail ?? identifier.trim());
+      setVerifyPending(res.resolvedEmail ?? identifier.trim());
       setStep("verify");
       return;
     }
@@ -108,8 +111,15 @@ export default function LoginPage() {
 
   const resendVerification = async () => {
     if (resendCooldown > 0) return;
-    const redirectTo = `${window.location.origin}/app/auth/callback?mode=signup`;
-    const res = await resendConfirmationEmail(resolvedEmail || identifier, redirectTo);
+    // Phone-identifier accounts: resolvedEmail is masked (G-M2), so the
+    // resend resolves server-side. Email-typed accounts resend directly.
+    const res =
+      resolvedEmail && !resolvedEmail.includes("•")
+        ? await resendConfirmationEmail(
+            resolvedEmail,
+            `${window.location.origin}/app/auth/callback?mode=signup`
+          )
+        : await resendConfirmationByIdentity(identifier);
     setResendCooldown(60);
     if (res.ok) {
       setResent(true);
@@ -226,15 +236,24 @@ export default function LoginPage() {
               <span className="font-bold text-[#e9f2ec]">{resolvedEmail || identifier.trim()}</span>{" "}
               — after that, you&apos;ll log in with your password.
             </p>
+            <p className="mt-2 text-xs text-gray-500">
+              Taking you to the app now — no need to wait here.
+            </p>
             {error && (
               <p className="mt-3 rounded-xl bg-red-500/10 p-3 text-xs font-semibold text-red-400">
                 {error}
               </p>
             )}
             <button
+              onClick={() => router.push(nextPath())}
+              className="mt-5 w-full rounded-full bg-[#20a957] py-3 transition-all duration-200 hover:bg-[#1a8a47] font-bold text-white"
+            >
+              Continue to the app →
+            </button>
+            <button
               onClick={resendVerification}
               disabled={resendCooldown > 0}
-              className="mt-5 w-full rounded-full bg-[#20a957] py-3 transition-all duration-200 hover:bg-[#1a8a47] font-bold text-white disabled:opacity-50"
+              className="mt-2 w-full rounded-full border border-white/10 py-3 transition-all duration-200 hover:border-white/25 text-sm font-bold text-gray-300 disabled:opacity-50"
             >
               {resendCooldown > 0
                 ? `Resend available in ${resendCooldown}s`

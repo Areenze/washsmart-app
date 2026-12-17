@@ -22,6 +22,17 @@ import { adminClient } from "@/lib/supabase-admin";
 import { rateLimited } from "@/lib/bank-guard";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+/* W-M4: GPS is only ever a real "lat, lng" pair in valid ranges.
+ * Anything else (typed garbage, legacy synthetic values) stores null
+ * rather than a location subscribers would be sent to. */
+const gpsOrNull = (v: unknown): string | null => {
+  const m = str(v).match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+  if (!m) return null;
+  const lat = Number(m[1]);
+  const lng = Number(m[2]);
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  return `${lat}, ${lng}`;
+};
 const num = (v: unknown) => {
   const n = typeof v === "number" ? v : Number(v);
   return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
@@ -120,7 +131,7 @@ export async function POST(request: Request) {
     area,
     lga: str(body.lga),
     state: str(body.state) || "Lagos",
-    gps: str(body.gps) || null,
+    gps: gpsOrNull(body.gps),
     opening_hours: str(body.opening_hours) || null,
     wash_bays: num(body.wash_bays),
     daily_capacity: num(body.daily_capacity),

@@ -11,8 +11,11 @@
  *         attendant sign-in identifies the person by PIN alone.
  * PATCH  { staffId, action, pin? }          — "deactivate" |
  *         "reactivate" | "reset-pin". Deactivation and PIN resets
- *         also sign the attendant out everywhere, so a removed
- *         attendant's live session dies immediately.
+ *         ROTATE the attendant's auth user (delete + recreate, W-M3):
+ *         admin.signOut() takes a JWT, not a user id, so the old call
+ *         silently did nothing and live sessions survived. Deleting
+ *         the auth user kills every session/refresh token for real;
+ *         the fresh user is what the next PIN sign-in mints from.
  */
 
 import { randomUUID } from "node:crypto";
@@ -157,11 +160,38 @@ export async function PATCH(request: Request) {
     }
 
     // A deactivated attendant (or one whose PIN just changed) must not
-    // keep a live session: kill their refresh tokens everywhere. The
-    // database independently refuses them (redeem checks active, and
-    // the client re-validates the membership on every route change).
+    // keep a live session (W-M3). admin.signOut(userId) never worked —
+    // it expects a JWT and failed silently. Instead rotate the auth
+    // user: create a fresh one, point the staff row at it, then DELETE
+    // the old one, which destroys its sessions and refresh tokens.
+    // Any failure throws (500) so the owner retries rather than
+    // believing the session is dead when it isn't. The database also
+    // independently refuses deactivated attendants.
     if (action !== "reactivate" && row.user_id) {
-      await admin.auth.admin.signOut(row.user_id).catch(() => {});
+      const authEmail = `staff-${randomUUID()}@staff.washsmart.ng`;
+      const { data: created, error: createErr } =
+        await admin.auth.admin.createUser({
+          email: authEmail,
+          email_confirm: true,
+          user_metadata: {
+            name: row.name,
+            role: "partner_staff",
+            partner_id: partner.partner_id,
+          },
+        });
+      if (createErr) throw createErr;
+      const { error: linkErr } = await admin
+        .from("partner_staff")
+        .update({ user_id: created.user.id, auth_email: authEmail })
+        .eq("id", row.id);
+      if (linkErr) {
+        await admin.auth.admin.deleteUser(created.user.id).catch(() => {});
+        throw linkErr;
+      }
+      const { error: deleteErr } = await admin.auth.admin.deleteUser(
+        row.user_id
+      );
+      if (deleteErr) throw deleteErr;
     }
 
     return Response.json({ ok: true });

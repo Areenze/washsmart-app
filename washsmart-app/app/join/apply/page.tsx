@@ -199,6 +199,7 @@ function ApplyWizard() {
     `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   );
   const [locating, setLocating] = useState(false);
+  const [gpsError, setGpsError] = useState<string | null>(null);
 
   const setBiz = (k: keyof Draft["business"], v: string) =>
     setDraft((d) => ({ ...d, business: { ...d.business, [k]: v } }));
@@ -385,16 +386,34 @@ function ApplyWizard() {
     window.scrollTo({ top: 0 });
   };
 
+  // W-M4: real device geolocation only — never fabricate coordinates.
+  // On denial/unavailability, say so honestly and leave the field for
+  // typed entry (or blank; GPS is optional, the address is what counts).
   const useMyLocation = () => {
-    setLocating(true);
-    // Demo GPS pin — in production this comes from the Maps picker.
-    window.setTimeout(() => {
-      setLoc(
-        "gps",
-        `${(6.4 + Math.random() * 0.3).toFixed(4)}, ${(3.3 + Math.random() * 0.3).toFixed(4)}`
+    setGpsError(null);
+    if (!("geolocation" in navigator)) {
+      setGpsError(
+        "This device can't share its location. Type the coordinates if you know them, or leave this blank — your address is enough."
       );
-      setLocating(false);
-    }, 900);
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLoc(
+          "gps",
+          `${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`
+        );
+        setLocating(false);
+      },
+      () => {
+        setLocating(false);
+        setGpsError(
+          "Location permission was denied, so we couldn't pin your car wash. Allow location access and try again, type the coordinates if you know them, or leave this blank — your address is enough."
+        );
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
+    );
   };
 
   const onFiles = async (kind: "business" | "location", files: FileList | null) => {
@@ -743,7 +762,7 @@ function ApplyWizard() {
                   </Field>
                   <Field
                     label="Map location / GPS"
-                    hint="Drop a pin so subscribers can find you (demo)"
+                    hint="Stand at your car wash and tap Pin so subscribers can find you"
                   >
                     <div className="flex gap-2">
                       <input
@@ -760,6 +779,11 @@ function ApplyWizard() {
                         {locating ? "Locating…" : "📍 Pin"}
                       </button>
                     </div>
+                    {gpsError && (
+                      <p className="mt-2 text-xs font-semibold text-amber-300">
+                        {gpsError}
+                      </p>
+                    )}
                   </Field>
                   <div className="flex h-40 items-center justify-center rounded-2xl bg-[#20a957]/15">
                     <div className="text-center">
@@ -767,7 +791,7 @@ function ApplyWizard() {
                       <p className="mt-1 text-sm font-semibold text-gray-300">
                         {draft.location.gps
                           ? `Pinned: ${draft.location.gps}`
-                          : "Interactive map goes here"}
+                          : "No pin yet — optional"}
                       </p>
                     </div>
                   </div>

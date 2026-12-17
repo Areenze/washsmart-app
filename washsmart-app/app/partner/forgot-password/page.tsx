@@ -8,7 +8,6 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Brand, Logo } from "@/components/ui";
-import { getSupabase } from "@/lib/db/supabase";
 import { listApprovedPartners } from "@/lib/db/store";
 import type { Partner } from "@/lib/db/types";
 
@@ -38,26 +37,21 @@ export default function PartnerForgotPassword() {
     setPhase("sending");
     setError(null);
     try {
-      const sb = getSupabase();
-      const { data: lookup, error: lookupError } = await sb.rpc(
-        "partner_login_lookup_identity",
-        { p_identity: id }
-      );
-      if (lookupError || !lookup || lookup.length === 0) {
+      // G-M2: resolution + reset email happen server-side; the account
+      // email is never disclosed to the client.
+      const res = await fetch("/api/auth/identity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "partner-reset", identity: id }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!body?.ok) {
         throw new Error(
-          "We don't recognise that Partner ID, email or phone number. Check it and try again."
+          body?.reason === "unknown-identity"
+            ? "We don't recognise that Partner ID, email or phone number. Check it and try again."
+            : (body?.error ?? "Something went wrong.")
         );
       }
-      const { email } = lookup[0] as { email: string };
-      // Canonical partner door, NOT window.location.origin: Supabase
-      // only honours redirect URLs on its allowlist, and a link
-      // requested from a preview/apex origin otherwise degrades to
-      // the site root (proved in the 2026-12-07 auth logs).
-      const redirectTo = "https://partner.washsmart.ng/partner/reset-password";
-      const { error: resetError } = await sb.auth.resetPasswordForEmail(email, {
-        redirectTo,
-      });
-      if (resetError) throw resetError;
       setPhase("sent");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");

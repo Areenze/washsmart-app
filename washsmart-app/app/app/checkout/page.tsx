@@ -18,6 +18,7 @@ import {
   getVehicles,
   isEmailRegistered,
   sendSignInLink,
+  setVerifyPending,
 } from "@/lib/db/store";
 import type { Plan, Vehicle } from "@/lib/db/types";
 import { standardAmount } from "@/lib/promo";
@@ -126,8 +127,18 @@ function CheckoutInner() {
       setStep("form");
       return;
     }
+    setVerifyPending(email.trim());
     setStep("verify");
   };
+
+  // Never trap (P-M2, Mm's rule): notify that the link was sent, then
+  // continue into the app automatically — the inbox link finishes
+  // sign-in and activates the plan whenever they click it.
+  useEffect(() => {
+    if (step !== "verify") return;
+    const t = window.setTimeout(() => router.push("/app"), 4500);
+    return () => window.clearTimeout(t);
+  }, [step, router]);
 
   const resendLink = async () => {
     if (!plan) return;
@@ -408,10 +419,19 @@ function CheckoutInner() {
             Click the link in your inbox to verify your address and activate
             your {plan.name} subscription.
           </p>
+          <p className="mt-2 text-center text-xs text-gray-500">
+            Taking you to the app now — no need to wait here.
+          </p>
 
           <button
+            onClick={() => router.push("/app")}
+            className="mt-5 w-full rounded-full bg-[#20a957] py-3 transition-all duration-200 hover:bg-[#1a8a47] font-bold text-white"
+          >
+            Continue to the app →
+          </button>
+          <button
             onClick={resendLink}
-            className="mt-5 w-full rounded-full border border-white/10 py-3 transition-all duration-200 hover:border-white/25 text-sm font-bold text-gray-300"
+            className="mt-2 w-full rounded-full border border-white/10 py-3 transition-all duration-200 hover:border-white/25 text-sm font-bold text-gray-300"
           >
             Resend verification link
           </button>

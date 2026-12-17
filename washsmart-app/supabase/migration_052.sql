@@ -372,9 +372,14 @@ $$;
 
 -- ---------- 5. Settlement generation: atomic + period-aware (S-M1/S-M2) ----------
 create sequence if not exists public.settlement_seq;
+-- Seed the sequence past any existing settlement ids. With no settlements
+-- yet this must still be valid: setval(..., 0) is out of bounds for a
+-- sequence starting at 1, so seed to (max + 1) with is_called = false,
+-- which makes the next nextval return exactly that value.
 select setval('public.settlement_seq',
   coalesce((select max(substring(id from 'WS-SET-([0-9]+)')::bigint)
-              from public.settlements), 0));
+              from public.settlements), 0) + 1,
+  false);
 
 create or replace function public.generate_settlement(
   p_partner_id   text,

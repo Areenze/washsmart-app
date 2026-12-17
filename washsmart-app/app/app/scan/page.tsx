@@ -12,9 +12,9 @@ import { useSearchParams } from "next/navigation";
 import QRCode from "@/components/qrcode";
 import {
   TOKEN_TTL_MS,
-  getMySubscription,
   getPartnerPublic,
   getWashCredentials,
+  getWashSummary,
 } from "@/lib/db/store";
 import type { Partner, Subscription } from "@/lib/db/types";
 
@@ -37,6 +37,9 @@ function ScanInner() {
   const partnerId = search.get("partner");
   const [partner, setPartner] = useState<Partner | null | undefined>(undefined);
   const [subscription, setSubscription] = useState<Subscription | null>(null);
+  // Total across ALL live credits (paid pack + referral/gift) — the
+  // primary pack alone can read 0 while bonus washes remain (P-M8).
+  const [totalRemaining, setTotalRemaining] = useState(0);
   const [token, setToken] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const [issuedAt, setIssuedAt] = useState(0);
@@ -48,7 +51,9 @@ function ScanInner() {
     setToken(creds?.token ?? null);
     setCode(creds?.code ?? null);
     setIssuedAt(Date.now());
-    setSubscription(await getMySubscription());
+    const summary = await getWashSummary();
+    setSubscription(summary.primary);
+    setTotalRemaining(summary.totalRemaining);
     setLoading(false);
   }, []);
 
@@ -64,7 +69,9 @@ function ScanInner() {
   useEffect(() => {
     const id = window.setInterval(async () => {
       setNow(Date.now());
-      setSubscription(await getMySubscription());
+      const summary = await getWashSummary();
+      setSubscription(summary.primary);
+      setTotalRemaining(summary.totalRemaining);
     }, 1000);
     return () => window.clearInterval(id);
   }, []);
@@ -80,12 +87,16 @@ function ScanInner() {
   // Refresh subscription when the tab regains focus (partner may have
   // redeemed a wash while this screen was open).
   useEffect(() => {
-    const onFocus = async () => setSubscription(await getMySubscription());
+    const onFocus = async () => {
+      const summary = await getWashSummary();
+      setSubscription(summary.primary);
+      setTotalRemaining(summary.totalRemaining);
+    };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, []);
 
-  const outOfWashes = (subscription?.washesRemaining ?? 0) <= 0;
+  const outOfWashes = totalRemaining <= 0;
 
   return (
     <section className="mx-auto max-w-xl px-5 py-8">
@@ -106,8 +117,9 @@ function ScanInner() {
           <>
             <h1 className="text-3xl font-bold">No washes left</h1>
             <p className="mt-3 text-white/70">
-              You&apos;ve used all {subscription?.washesTotal} washes on your{" "}
-              {subscription?.planName} Plan this month.
+              {subscription
+                ? `You've used all ${subscription.washesTotal} washes on your ${subscription.planName} Plan this month.`
+                : "You have no wash credits right now."}
             </p>
             <Link
               href="/app/subscription"
@@ -144,8 +156,7 @@ function ScanInner() {
                 : "Present this QR at any WashSMART partner. They scan it to verify and deduct one wash."}
             </p>
             <p className="mt-2 text-sm font-semibold text-[#65e28e]">
-              {subscription?.washesRemaining}{" "}
-              {subscription?.washesRemaining === 1 ? "wash" : "washes"}{" "}
+              {totalRemaining} {totalRemaining === 1 ? "wash" : "washes"}{" "}
               remaining
             </p>
 

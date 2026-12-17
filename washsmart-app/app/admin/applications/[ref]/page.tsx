@@ -38,6 +38,13 @@ export default function ApplicationDetailPage() {
   const [saving, setSaving] = useState(false);
   const [acting, setActing] = useState(false);
   const [confirmKind, setConfirmKind] = useState<"approve" | "reject" | null>(null);
+  // W-M5: approval succeeded but login creation / welcome email did not.
+  // Kept on screen (with a retry) instead of navigating away silently.
+  const [approveWarning, setApproveWarning] = useState<{
+    partnerId: string;
+    message: string;
+  } | null>(null);
+  const [retryingLogin, setRetryingLogin] = useState(false);
 
   const load = async () => {
     const [a, i] = await Promise.all([
@@ -81,44 +88,76 @@ export default function ApplicationDetailPage() {
     }
   };
 
+  /* Welcome email + partner login creation after approval. Returns a
+   * human-readable problem string, or null when both succeeded.
+   * W-M5: every failure is surfaced — a missing session token, a
+   * non-ok HTTP status, an { ok: false } body, or a set-password
+   * email that did not send. Nothing is swallowed. */
+  const dispatchApprovalEmails = async (
+    partnerId: string
+  ): Promise<string | null> => {
+    const { data: sess } = await getSupabase().auth.getSession();
+    const token = sess.session?.access_token;
+    if (!token)
+      return "Your admin session token was missing, so the partner login and welcome email were not sent.";
+    const headers = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    };
+    const call = async (url: string, body: unknown) => {
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        });
+        const json = await res.json().catch(() => ({}));
+        return { res, json };
+      } catch {
+        return { res: null, json: {} as Record<string, unknown> };
+      }
+    };
+    const [welcome, login] = await Promise.all([
+      call("/api/admin/welcome-partner", { ref }),
+      call("/api/admin/partner-login", { partnerId }),
+    ]);
+    const problems: string[] = [];
+    if (!login.res?.ok || login.json.ok !== true) {
+      problems.push(
+        `partner login was NOT created${
+          typeof login.json.error === "string" ? ` (${login.json.error})` : ""
+        } — the partner cannot sign in yet`
+      );
+    } else if (login.json.sent !== true) {
+      problems.push(
+        `partner login exists but the set-password email did not send${
+          typeof login.json.emailError === "string"
+            ? ` (${login.json.emailError})`
+            : ""
+        }`
+      );
+    }
+    if (!welcome.res?.ok || welcome.json.ok !== true)
+      problems.push("the welcome email did not send");
+    return problems.length ? problems.join("; ") + "." : null;
+  };
+
   const decide = async (kind: "approve" | "reject") => {
     if (!app || acting) return;
     setActing(true);
     try {
       if (kind === "approve") {
         const partnerId = await approveApplication(app.ref);
-        // The audit row is written inside the approval RPC itself
-        // (A-M3) — no client-side log call to swallow or lose.
-        // Automated partner welcome email + login creation. Awaited
-        // (best-effort; errors swallowed) BEFORE navigating away — the
-        // previous fire-and-forget version let router.push abort the
-        // fetches, silently losing an approved partner's emails. The
-        // partner-login call creates the partner's auth account, links
-        // it, and emails their set-password link; if it still fails, an
-        // admin can retry from the partner's page (Partner App login).
-        try {
-          const { data: sess } = await getSupabase().auth.getSession();
-          const token = sess.session?.access_token;
-          if (token) {
-            const headers = {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            };
-            await Promise.allSettled([
-              fetch("/api/admin/welcome-partner", {
-                method: "POST",
-                headers,
-                body: JSON.stringify({ ref: app.ref }),
-              }),
-              fetch("/api/admin/partner-login", {
-                method: "POST",
-                headers,
-                body: JSON.stringify({ partnerId }),
-              }),
-            ]);
-          }
-        } catch {
-          // Never block the approval on email/login dispatch.
+        // The audit row is written inside the approval RPC itself (A-M3).
+        const problem = await dispatchApprovalEmails(partnerId);
+        if (problem) {
+          // Stay here with a persistent warning + retry (W-M5) instead
+          // of navigating away as if everything succeeded. The partner
+          // page's "Partner App login" section is the other retry path.
+          setApproveWarning({ partnerId, message: problem });
+          setActing(false);
+          load();
+          return;
         }
         router.push("/admin/applications");
       } else {
@@ -129,6 +168,19 @@ export default function ApplicationDetailPage() {
     } catch (e) {
       window.alert(e instanceof Error ? e.message : "Action failed.");
       setActing(false);
+    }
+  };
+
+  const retryApprovalEmails = async () => {
+    if (!approveWarning || retryingLogin) return;
+    setRetryingLogin(true);
+    const problem = await dispatchApprovalEmails(approveWarning.partnerId);
+    setRetryingLogin(false);
+    if (problem) {
+      setApproveWarning({ ...approveWarning, message: problem });
+    } else {
+      setApproveWarning(null);
+      router.push("/admin/applications");
     }
   };
 
@@ -161,6 +213,34 @@ export default function ApplicationDetailPage() {
       >
         ← All applications
       </Link>
+
+      {approveWarning && (
+        <div className="mt-4 rounded-2xl border border-amber-400/40 bg-amber-500/10 p-4">
+          <p className="font-bold text-amber-200">
+            Approved — but login/email dispatch failed
+          </p>
+          <p className="mt-1 text-sm text-amber-100/80">
+            The partner is approved, however {approveWarning.message} Retry
+            now, or use the &ldquo;Partner App login&rdquo; section on the
+            partner&rsquo;s page.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              onClick={retryApprovalEmails}
+              disabled={retryingLogin}
+              className="rounded-full bg-amber-600 px-5 py-2 text-sm font-bold text-white disabled:opacity-60"
+            >
+              {retryingLogin ? "Retrying…" : "Retry login + emails"}
+            </button>
+            <Link
+              href="/admin/applications"
+              className="rounded-full border border-amber-300/50 px-5 py-2 text-sm font-bold text-amber-200"
+            >
+              Deal with it later
+            </Link>
+          </div>
+        </div>
+      )}
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <div>

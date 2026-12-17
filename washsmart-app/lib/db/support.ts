@@ -283,6 +283,20 @@ export async function addTicketMessage(input: {
   if (!user) throw new Error("Not signed in.");
   const body = input.body.trim();
   if (!body) throw new Error("Write a message first.");
+  // P-M9: closed tickets refuse reporter replies server-side too, not
+  // just in the UI (RLS in migration_053 is the hard backstop).
+  // Admins may still reply on a closed ticket.
+  if (!input.asAdmin) {
+    const { data: t } = await db
+      .from("tickets")
+      .select("status")
+      .eq("id", input.ticketId)
+      .maybeSingle();
+    if ((t as any)?.status === "closed")
+      throw new Error(
+        "This report is closed. If you still need help, please open a new ticket."
+      );
+  }
   const { error } = await db.from("ticket_messages").insert({
     ticket_id: input.ticketId,
     author_id: user.id,

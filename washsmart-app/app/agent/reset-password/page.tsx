@@ -41,17 +41,31 @@ function ResetInner() {
     (async () => {
       try {
         const code = search.get("code");
-        if (code) {
-          await exchangeCodeForSession(code);
-        } else {
-          const {
-            data: { session },
-          } = await getSupabase().auth.getSession();
-          if (!session) {
-            throw new Error(
-              "This reset link is invalid or has expired. Ask your WashSMART admin for a new one."
-            );
-          }
+        // A-M4: recovery link ONLY. An ordinary signed-in session must
+        // never be enough — agents may not change their own password;
+        // resets are admin-triggered and arrive as ?code= links.
+        if (!code) {
+          throw new Error(
+            "This page only works from the reset link your WashSMART admin sends you. Ask your admin for a new one."
+          );
+        }
+        await exchangeCodeForSession(code);
+        // The recovery session must belong to a linked agent account.
+        const sb = getSupabase();
+        const {
+          data: { user },
+        } = await sb.auth.getUser();
+        if (!user) throw new Error("This reset link didn't work.");
+        const { data: agentRow } = await sb
+          .from("agents")
+          .select("id")
+          .eq("user_id", user.id)
+          .maybeSingle();
+        if (!agentRow) {
+          await sb.auth.signOut();
+          throw new Error(
+            "This reset link is not for a field agent account. Ask your WashSMART admin for help."
+          );
         }
         setReady(true);
       } catch (e) {

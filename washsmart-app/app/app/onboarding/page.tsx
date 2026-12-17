@@ -23,6 +23,11 @@ import {
 } from "@/lib/vehicle-class";
 
 type Draft = {
+  // Real vehicles.id for cars already registered (null = new car).
+  // Carrying it through is load-bearing (P-M4): saveVehicles diffs by
+  // id, so dropping it deletes + re-inserts every car on each save —
+  // burning the swap budget and nulling wash history links.
+  id: string | null;
   label: string;
   plate: string;
   color: string;
@@ -31,6 +36,7 @@ type Draft = {
 };
 
 const emptyDraft = (): Draft => ({
+  id: null,
   label: "",
   plate: "",
   color: "",
@@ -78,6 +84,7 @@ function OnboardingInner() {
       if (vs.length > 0) {
         setDrafts(
           vs.map((v) => ({
+            id: v.id,
             label: v.label,
             plate: v.plate,
             color: v.color,
@@ -107,7 +114,7 @@ function OnboardingInner() {
     setSaving(true);
     try {
       const vehicles: Vehicle[] = drafts.map((d, i) => ({
-        id: `draft-${i}`,
+        id: d.id ?? `draft-${i}`,
         label: d.label.trim(),
         plate: d.plate.trim().toUpperCase(),
         color: d.color.trim(),

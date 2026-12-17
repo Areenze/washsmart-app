@@ -200,7 +200,9 @@ export default function AdminAgentsPage() {
     try {
       const { error } = await getSupabase().auth.resetPasswordForEmail(
         a.email,
-        { redirectTo: `${window.location.origin}/agent/reset-password` }
+        // Canonical agent door, NOT window.location.origin: Supabase
+        // only honours allowlisted redirect URLs (2026-12-07 lesson).
+        { redirectTo: "https://agent.washsmart.ng/agent/reset-password" }
       );
       if (error) throw error;
       setWelcomeNote((w) => ({ ...w, [a.id]: "✅ Reset email sent" }));

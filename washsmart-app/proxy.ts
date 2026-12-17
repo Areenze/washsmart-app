@@ -92,6 +92,12 @@ export function proxy(req: NextRequest) {
   if (EXEMPT_EXACT.has(pathname)) return NextResponse.next();
   if (EXEMPT_PREFIXES.some((p) => pathname.startsWith(p)))
     return NextResponse.next();
+  // API routes pass through on gated hosts too (G-M1): rewriting them
+  // to the holding page broke the exempt /partner + /agent doors
+  // (attendant PIN sign-in, staff management) and the Paystack
+  // webhook on the apex. Every route does its own auth/signature
+  // check; the gate protects pages, not APIs.
+  if (pathname.startsWith("/api/")) return NextResponse.next();
   if (EXEMPT_PAGES.some((p) => pathname === p || pathname.startsWith(p + "/")))
     return NextResponse.next();
   // Supabase PKCE links land with ?code= — honour it only on plausible

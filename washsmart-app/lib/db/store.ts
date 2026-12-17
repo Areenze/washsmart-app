@@ -480,16 +480,88 @@ export async function signInWithIdentifier(
     const res = await signInWithPassword(idf, password);
     return { ...res, resolvedEmail: idf.toLowerCase() };
   }
-  const { data, error } = await getSupabase().rpc(
-    "subscriber_login_lookup_identity",
-    { p_identity: idf }
-  );
-  if (error || !data || data.length === 0)
-    return { ok: false, reason: "unknown-identity" };
-  const email = (data[0] as { email: string }).email;
-  if (!email) return { ok: false, reason: "unknown-identity" };
-  const res = await signInWithPassword(email, password);
-  return { ...res, resolvedEmail: email };
+  // Phone path: server-side resolution (G-M2) — the account email is
+  // never disclosed; resolvedEmail carries the MASKED form for display.
+  const res = await identitySignIn("subscriber", idf, password);
+  if (res.ok) return { ok: true };
+  return {
+    ok: false,
+    reason: res.reason,
+    error: res.error,
+    resolvedEmail: res.maskedEmail,
+  };
+}
+
+
+/**
+ * G-M2: identifier -> session via /api/auth/identity. The lookup RPCs
+ * used to hand the account email to any anon caller (sequential
+ * Partner IDs / agent codes made enumeration trivial); resolution and
+ * the password grant now happen server-side and only session tokens
+ * come back. P-M7: phone identifiers are normalised client-side first
+ * (10-digit 803… form included) so they match the stored number.
+ */
+export async function identitySignIn(
+  kind: "subscriber" | "partner" | "agent",
+  identifier: string,
+  password: string
+): Promise<
+  | { ok: true; id: string }
+  | {
+      ok: false;
+      reason: "unknown-identity" | "wrong-credentials" | "not-confirmed" | "error";
+      error?: string;
+      maskedEmail?: string;
+    }
+> {
+  const idf = identifier.trim();
+  const identity = idf.includes("@") ? idf : (normalizePhone(idf) ?? idf);
+  let body: any;
+  try {
+    const res = await fetch("/api/auth/identity", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "signin", kind, identity, password }),
+    });
+    body = await res.json().catch(() => ({}));
+  } catch {
+    return { ok: false, reason: "error", error: "Could not reach the sign-in service. Try again." };
+  }
+  if (!body?.ok) {
+    return {
+      ok: false,
+      reason: body?.reason ?? "error",
+      error: body?.error,
+      maskedEmail: body?.maskedEmail,
+    };
+  }
+  const { error } = await getSupabase().auth.setSession({
+    access_token: body.session.access_token,
+    refresh_token: body.session.refresh_token,
+  });
+  if (error) return { ok: false, reason: "error", error: "Could not complete sign-in. Try again." };
+  return { ok: true, id: body.id };
+}
+
+/** Resend signup confirmation for a phone-identifier account (G-M2:
+ *  the email is resolved server-side, never disclosed to the client). */
+export async function resendConfirmationByIdentity(
+  identifier: string
+): Promise<{ ok: boolean; error?: string; maskedEmail?: string }> {
+  const idf = identifier.trim();
+  const identity = idf.includes("@") ? idf : (normalizePhone(idf) ?? idf);
+  try {
+    const res = await fetch("/api/auth/identity", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "resend-confirmation", identity }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (body?.ok) return { ok: true, maskedEmail: body.maskedEmail };
+    return { ok: false, error: body?.error ?? "Could not resend the verification email." };
+  } catch {
+    return { ok: false, error: "Could not reach the sign-in service. Try again." };
+  }
 }
 
 /** Resend the one-time signup confirmation email. */
@@ -1103,7 +1175,11 @@ export async function saveProfile(p: Profile): Promise<void> {
       {
         id: user.id,
         name: p.name,
-        email: p.email,
+        // P-M6: profiles.email must always mirror the AUTH email. Phone
+        // login resolves phone -> profiles.email and then password-auths
+        // against it, so writing any other address here permanently
+        // breaks phone login and password reset. Ignore p.email.
+        email: user.email ?? p.email,
         phone,
         area: p.area ?? null,
         // Only touch verification when the caller says so (e.g. number changed).
@@ -2282,20 +2358,16 @@ export async function partnerLogin(
   identifier: string,
   password: string
 ): Promise<PartnerLoginResult> {
-  const sb = getSupabase();
-  const { data: lookup, error: lookupError } = await sb.rpc(
-    "partner_login_lookup_identity",
-    { p_identity: identifier.trim() }
-  );
-  if (lookupError || !lookup || lookup.length === 0) {
-    return { ok: false, reason: "unknown-identity" };
+  // G-M2: server-side resolution; the partner email never reaches the
+  // client (sequential Partner IDs made the old RPC an email oracle).
+  const res = await identitySignIn("partner", identifier, password);
+  if (!res.ok) {
+    return {
+      ok: false,
+      reason: res.reason === "unknown-identity" ? "unknown-identity" : "wrong-password",
+    };
   }
-  const { email, id } = lookup[0] as { email: string; id: string };
-  const { error: signInError } = await sb.auth.signInWithPassword({
-    email,
-    password,
-  });
-  if (signInError) return { ok: false, reason: "wrong-password" };
+  const id = res.id;
   writeStoredPartnerSession({ id, role: "owner" });
   const partner = await getPartner(id);
   if (!partner) return { ok: false, reason: "unknown-identity" };

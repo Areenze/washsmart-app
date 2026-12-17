@@ -212,18 +212,21 @@ export default function ProfilePage() {
               className={inputClass(touched && !nameOk)}
             />
           </Field>
-          <Field
-            label="Email address"
-            required
-            error={touched && !emailOk ? "Please enter a valid email." : undefined}
-          >
+          <Field label="Email address" required>
+            {/* Read-only (P-M6): this is the sign-in email. Editing it here
+                used to desync profiles.email from the Auth email and break
+                phone login + password reset. Changes go through Support
+                until a verified email-change flow exists. */}
             <input
               value={profile.email}
-              onChange={(e) => setProfile({ ...profile, email: e.target.value })}
+              readOnly
               inputMode="email"
               autoComplete="email"
-              className={inputClass(touched && !emailOk)}
+              className={`${inputClass(false)} opacity-70`}
             />
+            <p className="mt-1 text-xs text-gray-500">
+              This is your sign-in email. To change it, contact Support.
+            </p>
             {emailVerified &&
             authEmail &&
             profile.email.trim().toLowerCase() === authEmail.toLowerCase() ? (
