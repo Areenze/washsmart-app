@@ -9,6 +9,7 @@ import {
   settlementWindowFor,
   type SettlementWindow,
 } from "./store";
+import { effectivePackStatus, isLivePack } from "./types";
 
 export const ngn = (n: number) => `₦${Math.round(n).toLocaleString("en-NG")}`;
 
@@ -90,7 +91,7 @@ export async function adminDashboardStats(): Promise<DashboardStats> {
     excluded,
   ] = await Promise.all([
     db.from("profiles").select("id,created_at", { count: "exact" }),
-    db.from("subscriptions").select("status,washes_total,washes_remaining"),
+    db.from("subscriptions").select("status,washes_total,washes_remaining,renews_at"),
     db.from("wash_transactions").select("id", { count: "exact", head: true }),
     db.from("payments").select("amount"),
     db
@@ -109,7 +110,7 @@ export async function adminDashboardStats(): Promise<DashboardStats> {
   ]);
 
   const subRows = subs.data ?? [];
-  const active = subRows.filter((s) => s.status === "active");
+  const active = subRows.filter((s) => isLivePack(s.status, s.renews_at));
   const subscriberRows = (profiles.data ?? []).filter(
     (p) => !excluded.has(p.id)
   );
@@ -292,7 +293,8 @@ export async function adminListSubscribers(
       (a: any, b: any) =>
         new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime()
     );
-    const cur = ss.find((s: any) => s.status === "active") ?? ss[0];
+    const cur =
+      ss.find((s: any) => isLivePack(s.status, s.renews_at)) ?? ss[0];
     return {
       id: p.id,
       name: p.name,
@@ -302,8 +304,13 @@ export async function adminListSubscribers(
       createdAt: p.created_at,
       isAdmin: !!p.is_admin,
       planName: cur?.plan_name ?? null,
-      planStatus: cur?.status ?? null,
-      washesRemaining: cur?.washes_remaining ?? 0,
+      planStatus: cur
+        ? effectivePackStatus(cur.status, cur.renews_at)
+        : null,
+      washesRemaining:
+        cur && isLivePack(cur.status, cur.renews_at)
+          ? (cur.washes_remaining ?? 0)
+          : 0,
       washesTotal: cur?.washes_total ?? 0,
       renewsAt: cur?.renews_at ?? null,
       totalWashes: (washMap.get(p.id) ?? []).length,
@@ -413,7 +420,7 @@ export async function adminSubscriberDetail(
       id: s.id,
       planName: s.plan_name,
       amount: s.amount,
-      status: s.status,
+      status: effectivePackStatus(s.status, s.renews_at),
       washesTotal: s.washes_total,
       washesRemaining: s.washes_remaining,
       startedAt: s.started_at,
@@ -749,10 +756,12 @@ export async function adminCreditOverview(): Promise<CreditOverview> {
     subscriberName: s.owner?.name ?? "—",
     subscriberId: s.owner_id,
     planName: s.plan_name,
-    status: s.status,
+    status: effectivePackStatus(s.status, s.renews_at),
     issued: s.washes_total ?? 0,
     redeemed: (s.washes_total ?? 0) - (s.washes_remaining ?? 0),
-    remaining: s.status === "active" ? (s.washes_remaining ?? 0) : 0,
+    remaining: isLivePack(s.status, s.renews_at)
+      ? (s.washes_remaining ?? 0)
+      : 0,
     renewsAt: s.renews_at,
   }));
   return {
@@ -792,16 +801,23 @@ export async function adminListSubscriptions(
     )
     .order("created_at", { ascending: false })
     .limit(300);
-  if (status !== "all") req = req.eq("status", status);
+  // 'active'/'expired' are derived from the expiry date (stale rows keep
+  // status 'active' past renews_at), so those filters run client-side.
+  if (status !== "all" && status !== "active" && status !== "expired") {
+    req = req.eq("status", status);
+  }
   const { data, error } = await req;
   if (error) throw error;
-  return ((data ?? []) as any[]).map((s) => ({
+  return ((data ?? []) as any[])
+    .map((s) => ({ ...s, effStatus: effectivePackStatus(s.status, s.renews_at) }))
+    .filter((s) => status === "all" || s.effStatus === status)
+    .map((s) => ({
     id: s.id,
     subscriberName: s.owner?.name ?? "—",
     subscriberId: s.owner_id,
     planName: s.plan_name,
     amount: s.amount,
-    status: s.status,
+    status: s.effStatus,
     washesTotal: s.washes_total,
     washesRemaining: s.washes_remaining,
     startedAt: s.started_at,
@@ -1407,7 +1423,7 @@ export async function adminReportData(): Promise<ReportData> {
       .select("id,redeemed_at,partner_id,payout,partner:partners(name)")
       .gte("redeemed_at", since)
       .limit(5000),
-    db.from("subscriptions").select("id,plan_id,plan_name,washes_total,washes_remaining,status,created_at,owner_id"),
+    db.from("subscriptions").select("id,plan_id,plan_name,washes_total,washes_remaining,status,created_at,owner_id,renews_at"),
   ]);
   if (payRes.error) throw payRes.error;
   if (washRes.error) throw washRes.error;
@@ -1469,10 +1485,10 @@ export async function adminReportData(): Promise<ReportData> {
   const issued = subs.reduce((s, x) => s + Number(x.washes_total ?? 0), 0);
   const redeemed = washes.length;
   const expiredUnused = subs
-    .filter((x) => x.status === "expired")
+    .filter((x) => effectivePackStatus(x.status, x.renews_at) === "expired")
     .reduce((s, x) => s + Number(x.washes_remaining ?? 0), 0);
   const activeRemaining = subs
-    .filter((x) => x.status === "active")
+    .filter((x) => isLivePack(x.status, x.renews_at))
     .reduce((s, x) => s + Number(x.washes_remaining ?? 0), 0);
 
   const revenue = payments.reduce((s, p) => s + Number(p.amount ?? 0), 0);

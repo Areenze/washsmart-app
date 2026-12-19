@@ -355,3 +355,33 @@ export interface WaitlistSignup {
   howHeard: string | null;
   createdAt: string;
 }
+
+/* ---------------- pack liveness (derive, don't trust) ----------------
+ * A subscription row past its renews_at is expired even if its stored
+ * status still says 'active' — expiry is lazy (the redeem functions flip
+ * the row when hit; untouched rows keep the stale status). Every read
+ * that lists or counts packs must go through these helpers so screens
+ * and totals never overstate live packs or credits (Mm, 2026-12-19). */
+
+export function effectivePackStatus(
+  status: string,
+  renewsAt: string | null | undefined,
+  now: number = Date.now()
+): string {
+  if (
+    status === "active" &&
+    renewsAt &&
+    new Date(renewsAt).getTime() <= now
+  ) {
+    return "expired";
+  }
+  return status;
+}
+
+export function isLivePack(
+  status: string,
+  renewsAt: string | null | undefined,
+  now: number = Date.now()
+): boolean {
+  return effectivePackStatus(status, renewsAt, now) === "active";
+}
