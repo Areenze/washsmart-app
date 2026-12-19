@@ -119,7 +119,7 @@ function ScanInner() {
           </>
         ) : outOfWashes ? (
           <>
-            <h1 className="text-3xl font-bold">No washes left</h1>
+            <h1 className="text-2xl font-bold sm:text-3xl">No washes left</h1>
             <p className="mt-3 text-white/70">
               {subscription
                 ? `You've used all ${subscription.washesTotal} washes on your ${subscription.planName} Plan this month.`
@@ -135,7 +135,7 @@ function ScanInner() {
         ) : (
           <>
             <p className="text-sm text-white/60">WASHSMART VERIFICATION</p>
-            <h1 className="mt-2 text-3xl font-bold">My Wash QR</h1>
+            <h1 className="mt-2 text-2xl font-bold sm:text-3xl">My Wash QR</h1>
 
             <div className="mx-auto mt-6 w-fit rounded-2xl bg-white p-3">
               {token ? (
@@ -171,7 +171,7 @@ function ScanInner() {
                   Partner&rsquo;s camera not working? Give them this code
                   instead:
                 </p>
-                <p className="mt-1 font-mono text-3xl font-bold tracking-[0.35em]">
+                <p className="mt-1 font-mono text-2xl font-bold sm:text-3xl tracking-[0.2em] sm:tracking-[0.35em]">
                   {code.slice(0, 3)} {code.slice(3)}
                 </p>
               </div>

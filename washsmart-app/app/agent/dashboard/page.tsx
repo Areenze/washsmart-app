@@ -91,7 +91,7 @@ export default function AgentDashboard() {
   return (
     <div>
       <p className="text-sm text-gray-400">FIELD AGENT</p>
-      <h1 className="mt-1 text-3xl font-bold">
+      <h1 className="mt-1 text-2xl font-bold sm:text-3xl">
         Welcome{agent ? `, ${agent.name.split(" ")[0]}` : ""} 👋
       </h1>
       <p className="mt-1 text-sm text-gray-400">
@@ -355,7 +355,7 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
   return (
     <div className="rounded-2xl bg-[#111a14] p-5">
       <p className="text-sm text-gray-400">{label}</p>
-      <p className="mt-1 text-3xl font-bold">{value}</p>
+      <p className="mt-1 text-2xl font-bold sm:text-3xl">{value}</p>
       {sub && <p className="mt-1 text-xs text-gray-500">{sub}</p>}
     </div>
   );

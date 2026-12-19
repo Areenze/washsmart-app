@@ -50,7 +50,7 @@ export default function AgentSupportPage() {
       </Link>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold">Support</h1>
+          <h1 className="text-2xl font-bold sm:text-3xl">Support</h1>
           <p className="mt-2 text-gray-400">
             Tickets you filed with the WashSMART team.
           </p>

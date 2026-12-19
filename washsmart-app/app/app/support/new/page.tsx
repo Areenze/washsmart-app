@@ -92,7 +92,7 @@ function NewTicketForm() {
       >
         ← Back
       </Link>
-      <h1 className="text-3xl font-bold">Report a problem</h1>
+      <h1 className="text-2xl font-bold sm:text-3xl">Report a problem</h1>
       {wash && (
         <p className="mt-2 text-sm text-gray-400">
           About your wash at <span className="font-bold text-white">{wash.partnerName}</span>{" "}

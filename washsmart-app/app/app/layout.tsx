@@ -229,7 +229,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <div className="flex-1">{children}</div>
+      <div className="min-w-0 flex-1">{children}</div>
 
       {!hideTabs && (
       <nav className="sticky bottom-0 border-t border-white/5 bg-[#111a14]/95 px-4 py-3 backdrop-blur-md md:hidden">

@@ -49,7 +49,7 @@ export default function NewAgentTicketPage() {
       >
         ← Back
       </Link>
-      <h1 className="text-3xl font-bold">Contact WashSMART</h1>
+      <h1 className="text-2xl font-bold sm:text-3xl">Contact WashSMART</h1>
       <p className="mt-2 text-gray-400">
         Account access, a partner you recruited, commission questions — the
         WashSMART team will pick it up.

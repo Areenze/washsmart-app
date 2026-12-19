@@ -342,7 +342,7 @@ export default function UserHome() {
                       Partner&rsquo;s camera not working? Give them this code
                       instead:
                     </p>
-                    <p className="mt-1 font-mono text-3xl font-bold tracking-[0.35em] text-white">
+                    <p className="mt-1 font-mono text-2xl font-bold sm:text-3xl tracking-[0.2em] sm:tracking-[0.35em] text-white">
                       {qrCode.slice(0, 3)} {qrCode.slice(3)}
                     </p>
                   </div>

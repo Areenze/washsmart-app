@@ -34,7 +34,7 @@ export default function MyTicketsPage() {
   return (
     <section className="mx-auto max-w-2xl px-5 py-8">
       <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold">Support</h1>
+        <h1 className="text-2xl font-bold sm:text-3xl">Support</h1>
         <Link
           href="/app/support/new"
           className="rounded-full bg-[#20a957] px-5 py-2 text-sm font-bold text-white"

@@ -83,7 +83,7 @@ export default function AgentShell({ children }: { children: ReactNode }) {
           </div>
         </div>
       </header>
-      <div className="mx-auto w-full min-w-0 max-w-7xl px-5 py-8">{children}</div>
+      <div className="mx-auto w-full min-w-0 max-w-7xl px-4 py-8 sm:px-5">{children}</div>
     </main>
   );
 }

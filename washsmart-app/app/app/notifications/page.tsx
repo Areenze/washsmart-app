@@ -66,7 +66,7 @@ export default function NotificationsPage() {
   return (
     <section className="mx-auto max-w-2xl px-5 py-8">
       <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold">Notifications</h1>
+        <h1 className="text-2xl font-bold sm:text-3xl">Notifications</h1>
         {items.some((n) => !n.read) && (
           <button
             onClick={readAll}

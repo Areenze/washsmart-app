@@ -118,7 +118,7 @@ function ResetInner() {
       <section className="mx-auto max-w-xl px-5 py-10">
         <div className="rounded-3xl bg-[#063c28] p-8 text-center text-white">
           <p className="text-sm text-white/60">WASHSMART FIELD AGENT</p>
-          <h1 className="mt-2 text-3xl font-bold">Set a new password</h1>
+          <h1 className="mt-2 text-2xl font-bold sm:text-3xl">Set a new password</h1>
         </div>
 
         <div className="mt-6 rounded-3xl bg-[#111a14] p-6 shadow-sm md:p-8">

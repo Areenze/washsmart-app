@@ -168,7 +168,7 @@ function OnboardingInner() {
       <p className="text-sm font-semibold tracking-wide text-[#65e28e]">
         STEP 2 OF 3 — YOUR VEHICLES
       </p>
-      <h1 className="mt-2 text-3xl font-bold">Register your vehicles</h1>
+      <h1 className="mt-2 text-2xl font-bold sm:text-3xl">Register your vehicles</h1>
       <p className="mt-2 text-sm text-gray-400">
         Your subscription covers your registered cars only. Register each car
         you want us to wash — every wash deducts from your wash credits,

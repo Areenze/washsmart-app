@@ -65,7 +65,7 @@ export default function AgentLogin() {
       <section className="mx-auto max-w-xl px-5 py-10">
         <div className="rounded-3xl bg-[#063c28] p-8 text-center text-white">
           <p className="text-sm text-white/60">WASHSMART FIELD AGENT</p>
-          <h1 className="mt-2 text-3xl font-bold">Agent Login</h1>
+          <h1 className="mt-2 text-2xl font-bold sm:text-3xl">Agent Login</h1>
           <p className="mt-2 text-sm text-white/70">
             Sign in with your email or phone number and password.
           </p>
