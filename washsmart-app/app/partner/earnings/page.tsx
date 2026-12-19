@@ -149,7 +149,7 @@ export default function EarningsPage() {
       >
         ← Back
       </Link>
-      <h1 className="text-3xl font-bold">Earnings &amp; Settlements</h1>
+      <h1 className="text-2xl font-bold sm:text-3xl">Earnings &amp; Settlements</h1>
       <p className="mt-2 text-gray-400">
         Verified washes accrue on your ledger and pay out in twice-monthly
         settlements — never per wash.
@@ -158,11 +158,11 @@ export default function EarningsPage() {
       {/* Pending settlement — the live current cycle */}
       <Card className="mt-6 bg-[#101010] text-white">
         <div className="flex items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <p className="text-sm text-white/60">
               PENDING SETTLEMENT · {pending.period.toUpperCase()}
             </p>
-            <p className="mt-1 text-4xl font-bold text-[#65e28e]">
+            <p className="mt-1 break-words text-3xl font-bold text-[#65e28e] sm:text-4xl">
               {fmtNaira(pending.payable)}
             </p>
             <p className="mt-1 text-sm text-white/60">amount payable</p>

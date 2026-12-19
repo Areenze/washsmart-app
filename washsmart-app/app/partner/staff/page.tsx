@@ -127,7 +127,7 @@ export default function PartnerStaffPage() {
       >
         ← Back
       </Link>
-      <h1 className="text-3xl font-bold">Attendants</h1>
+      <h1 className="text-2xl font-bold sm:text-3xl">Attendants</h1>
       <p className="mt-2 text-gray-400">
         Attendants sign in with your Partner ID (
         <span className="font-mono font-bold text-gray-200">

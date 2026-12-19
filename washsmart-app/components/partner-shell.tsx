@@ -170,7 +170,7 @@ export default function PartnerShell({ children }: { children: ReactNode }) {
       </header>
 
       <nav className="sticky top-0 z-10 border-b border-white/5 bg-[#151515]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl gap-0.5 px-2 sm:gap-2 sm:px-5">
+        <div className="mx-auto flex max-w-7xl gap-0.5 overflow-x-auto px-2 sm:gap-2 sm:px-5">
           {primaryTabs.map((t) => (
             <Link key={t.href} href={t.href} className={tabClass(pathname === t.href)}>
               {t.label}
@@ -227,7 +227,7 @@ export default function PartnerShell({ children }: { children: ReactNode }) {
         </div>
       </nav>
 
-      <div className="mx-auto w-full max-w-7xl flex-1 px-5">{children}</div>
+      <div className="mx-auto w-full min-w-0 max-w-7xl flex-1 px-4 sm:px-5">{children}</div>
     </div>
   );
 }
