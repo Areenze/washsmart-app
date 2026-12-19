@@ -36,6 +36,10 @@ const EXEMPT_PAGES = [
   "/partner/reset-password",
   "/partner",
   "/agent",
+  // Partner application (Mm, 2026-12-19): printed flyers/shirt/signs
+  // QR to washsmart.ng/join, so it must reach the application while
+  // the subscriber gate is still down.
+  "/join",
 ];
 
 // Static asset prefixes the holding page (or auth pages) may need.
