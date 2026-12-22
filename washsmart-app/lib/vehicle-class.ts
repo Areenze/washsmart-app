@@ -81,7 +81,7 @@ const LARGE_TOKENS = new Set([
   "armada", "patrol", "tahoe", "suburban", "escalade", "yukon",
   "navigator", "qx80", "fortuner", "4runner", "everest", "pajero",
   "sienna", "odyssey", "carnival", "hiace", "minivan", "gx", "lx",
-  "gls", "x7", "q7", "discovery", "defender", "durango", "cx-9",
+  "gls", "x7", "q7", "discovery", "defender", "durango", "cx-9", "cx9",
   "landcruiser",
 ]);
 
@@ -93,8 +93,8 @@ const SUV_TOKENS = new Set([
   "tucson", "sportage", "sorento", "seltos", "creta", "escape",
   "edge", "murano", "rogue", "xterra", "forester", "outback",
   "crosstrek", "cx-3", "cx-30", "cx-5", "cx-50", "outlander",
-  "wrangler", "cherokee", "compass", "equinox", "nx", "rx",
-  "suv", "crossover", "4x4",
+  "wrangler", "cherokee", "compass", "equinox", "nx", "rx", "ux", "rz",
+  "cx3", "cx5", "cx30", "cx50", "suv", "crossover", "4x4",
 ]);
 
 const COMPACT_TOKENS = new Set([
@@ -107,7 +107,16 @@ const COMPACT_TOKENS = new Set([
 
 export function classifyVehicleLabel(label: string): VehicleClass {
   const s = ` ${(label ?? "").toLowerCase()} `;
-  const tokens = s.split(/[^a-z0-9-]+/).filter(Boolean);
+  const raw = s.split(/[^a-z0-9-]+/).filter(Boolean);
+  // Model codes often carry engine digits: RX350, GX460, LX570,
+  // NX200t, GLC300, GLS580. Add the alpha prefix as an extra token
+  // so 'rx'/'gx'/'lx'/'nx'/'glc'/'gls' match (found live 2026-12-22:
+  // "Lexus RX350" classified saloon). Originals are kept, so tokens
+  // like 'rav4'/'i10'/'x5' still match exactly.
+  const tokens = raw.flatMap((t) => {
+    const prefix = t.replace(/[0-9]+[a-z]?$/, "");
+    return prefix.length >= 2 && prefix !== t ? [t, prefix] : [t];
+  });
   const has = (set: Set<string>) => tokens.some((t) => set.has(t));
 
   // "Range Rover Evoque/Velar" are crossovers, not full-size.
