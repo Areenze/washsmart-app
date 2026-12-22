@@ -40,6 +40,8 @@ const FAILURE_COPY: Record<RedeemFailure, string> = {
   "vehicle-required": "Select the car being washed first — the payout rate depends on it.",
   "vehicle-pending":
     "That car is a larger category than the subscriber's plan covers. It can't be washed on this plan yet — the subscriber needs a category top-up or renewal first. Nothing is charged at the bay.",
+  "vehicle-not-covered":
+    "That car isn't covered by the subscriber's plan — their plan covers fewer cars than they have registered, and only the first cars registered are covered. They need to upgrade in the app. Nothing is charged at the bay.",
 };
 
 type Phase = "checking" | "checklist" | "approving" | "approved" | "rejected" | "load-error";
@@ -102,7 +104,9 @@ function VerifyInner() {
         // One washable car needs no choice; several must be picked.
         // Pending-activation cars (larger category than the plan,
         // migration_055) can never be selected.
-        const washable = check.vehicles.filter((v) => !v.pendingActivation);
+        const washable = check.vehicles.filter(
+          (v) => !v.pendingActivation && v.covered !== false
+        );
         setSelectedVehicleId(washable.length === 1 ? washable[0].id : null);
         // Best-effort: does this subscriber have a Premium Plus extras
         // session available? Null (e.g. before migration_038) just
@@ -305,17 +309,19 @@ function VerifyInner() {
                 {vehicles.map((v) => {
                   const selected = selectedVehicleId === v.id;
                   const pending = !!v.pendingActivation;
+                  const notCovered = v.covered === false;
+                  const blocked = pending || notCovered;
                   return (
                     <button
                       key={v.id}
                       type="button"
-                      disabled={pending || vehicles.length === 1}
+                      disabled={blocked || vehicles.length === 1}
                       onClick={() => setSelectedVehicleId(v.id)}
                       className={`flex w-full items-center justify-between gap-3 rounded-2xl border p-4 text-left transition-colors ${
                         selected
                           ? "border-[#2ed06a] bg-[#2ed06a]/10"
                           : "border-white/10 bg-[#0a0a0a]"
-                      } ${pending ? "opacity-50" : ""}`}
+                      } ${blocked ? "opacity-50" : ""}`}
                     >
                       <span className="min-w-0">
                         <span className="block truncate text-sm font-bold">
@@ -326,7 +332,9 @@ function VerifyInner() {
                           {VEHICLE_CLASS_LABEL[v.bodyClass]}
                           {pending
                             ? " · Pending activation — not covered by this plan yet"
-                            : ""}
+                            : notCovered
+                              ? " · Not covered — plan covers fewer cars"
+                              : ""}
                         </span>
                       </span>
                       <span
@@ -349,12 +357,14 @@ function VerifyInner() {
                 </p>
               )}
               {vehicles.length > 0 &&
-                vehicles.every((v) => v.pendingActivation) && (
+                vehicles.every(
+                  (v) => v.pendingActivation || v.covered === false
+                ) && (
                   <p className="mt-2 text-xs font-semibold text-amber-200">
-                    None of this subscriber&apos;s cars is covered by
-                    their current plan category yet — they need a
-                    category top-up or renewal in the app first.
-                    Nothing is charged at the bay.
+                    None of this subscriber&apos;s cars can be washed on
+                    their current plan — they need a category top-up,
+                    renewal or plan upgrade in the app first. Nothing
+                    is charged at the bay.
                   </p>
                 )}
             </div>
@@ -414,7 +424,9 @@ function VerifyInner() {
               disabled={
                 (vehicles.length > 1 && !selectedVehicleId) ||
                 (vehicles.length > 0 &&
-                  vehicles.every((v) => v.pendingActivation))
+                  vehicles.every(
+                    (v) => v.pendingActivation || v.covered === false
+                  ))
               }
               className="flex-1 rounded-full bg-[#ffffff] py-3 transition-all duration-200 hover:bg-[#d9d9d9] font-bold text-[#0a0a0a] disabled:cursor-not-allowed disabled:opacity-40"
             >

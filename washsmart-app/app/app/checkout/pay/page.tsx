@@ -14,6 +14,7 @@ import {
   getPlans,
   getProfile,
   getVehicles,
+  isIntegrityLocksActive,
   type PlanQuote,
 } from "@/lib/db/store";
 import { VEHICLE_CLASS_LABEL } from "@/lib/vehicle-class";
@@ -81,6 +82,10 @@ function PayInner() {
   // Category pricing quote (migration_055): largest-car price plus
   // any rollover top-up. The server recomputes at initiate.
   const [quote, setQuote] = useState<PlanQuote | null>(null);
+  // Integrity locks (migration_058): registered-car count vs the
+  // chosen plan's car cap, for the pre-payment warning.
+  const [vehicleCount, setVehicleCount] = useState<number | null>(null);
+  const [locksActive, setLocksActive] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -107,6 +112,10 @@ function PayInner() {
       }
       setPlan(foundPlan);
       setQuote(await getPlanQuote(foundPlan).catch(() => null));
+      isIntegrityLocksActive().then(setLocksActive).catch(() => {});
+      getVehicles()
+        .then((vs) => setVehicleCount(vs.length))
+        .catch(() => setVehicleCount(null));
       try {
         const prof = await getProfile();
         if (!prof) {
@@ -420,6 +429,19 @@ function PayInner() {
               <span className="font-bold text-[#48d87c]">{promo.label}</span>
             </div>
           )}
+          {locksActive &&
+            vehicleCount !== null &&
+            vehicleCount > plan.carLimit && (
+              <p className="mt-3 rounded-xl bg-amber-500/10 p-3 text-xs font-semibold text-amber-200">
+                {plan.name} covers {plan.carLimit} car
+                {plan.carLimit === 1 ? "" : "s"} — you have{" "}
+                {vehicleCount} registered, so{" "}
+                {vehicleCount - plan.carLimit} of your cars won&apos;t
+                wash on this plan. Only your first {plan.carLimit}{" "}
+                registered car{plan.carLimit === 1 ? " is" : "s are"}{" "}
+                covered; upgrade for more cover.
+              </p>
+            )}
           <div className="mt-3 flex justify-between border-t border-[#20a957]/20 pt-3 font-bold">
             <span>Total due today</span>
             <span className="text-[#48d87c]">

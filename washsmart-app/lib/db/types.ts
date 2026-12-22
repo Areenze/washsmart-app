@@ -195,7 +195,8 @@ export interface Vehicle {
   plate: string;
   color: string;
   /** Pricing category (migration_047/055): auto-classified from the
-   * label, correctable by the subscriber. */
+   * label; since migration_058 the subscriber may only raise it
+   * above detection, never lower it. */
   bodyClass: import("@/lib/vehicle-class").VehicleClass;
   /** Added mid-cycle in a larger category than the live pack was
    * priced at (migration_055): not washable until the category
@@ -362,7 +363,10 @@ export type RedeemFailure =
   | "vehicle-required"
   /** Car added mid-cycle in a larger category; top-up/renewal due
    * before it can be washed (migration_055). */
-  | "vehicle-pending";
+  | "vehicle-pending"
+  /** Car beyond the plan's car cap — only the first N registered
+   * cars are covered (migration_058). */
+  | "vehicle-not-covered";
 
 export interface LocationRequest {
   id: string;

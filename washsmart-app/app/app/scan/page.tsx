@@ -13,10 +13,12 @@ import { useSearchParams } from "next/navigation";
 import QRCode from "@/components/qrcode";
 import {
   TOKEN_TTL_MS,
+  getMyCarLimit,
   getPartnerPublic,
   getVehicles,
   getWashCredentials,
   getWashSummary,
+  isIntegrityLocksActive,
 } from "@/lib/db/store";
 import type { Partner, Subscription } from "@/lib/db/types";
 
@@ -51,6 +53,10 @@ function ScanInner() {
   // be washed yet; if ALL cars are pending no QR is issued.
   const [pendingLabels, setPendingLabels] = useState<string[]>([]);
   const [allPending, setAllPending] = useState(false);
+  // Integrity locks (migration_058): cars beyond the plan's car cap
+  // can't be washed; if EVERY car is pending or over-cap, no QR.
+  const [notCoveredLabels, setNotCoveredLabels] = useState<string[]>([]);
+  const [allUnwashable, setAllUnwashable] = useState(false);
 
   const mint = useCallback(async () => {
     const creds = await getWashCredentials();
@@ -67,6 +73,25 @@ function ScanInner() {
     setAllPending(
       vs.length > 0 && vs.every((v) => v.pendingActivation)
     );
+    const locks = await isIntegrityLocksActive().catch(() => false);
+    const primary = summary.primary;
+    if (
+      locks &&
+      primary &&
+      primary.planId !== "referral" &&
+      primary.planId !== "gift"
+    ) {
+      const cap = await getMyCarLimit().catch(() => 4);
+      const overCap = vs.slice(cap);
+      setNotCoveredLabels(overCap.map((v) => v.label));
+      setAllUnwashable(
+        vs.length > 0 &&
+          vs.every((v, i) => v.pendingActivation || i >= cap)
+      );
+    } else {
+      setNotCoveredLabels([]);
+      setAllUnwashable(false);
+    }
     setLoading(false);
   }, []);
 
@@ -129,16 +154,17 @@ function ScanInner() {
             <div className="mx-auto h-12 w-12 animate-spin rounded-full border-4 border-white/20 border-t-white" />
             <p className="mt-5 font-bold">Preparing your wash QR…</p>
           </>
-        ) : allPending && !outOfWashes ? (
+        ) : (allPending || allUnwashable) && !outOfWashes ? (
           <>
             <h1 className="text-2xl font-bold sm:text-3xl">
-              Car pending activation
+              {allPending
+                ? "Car pending activation"
+                : "Car not covered by your plan"}
             </h1>
             <p className="mt-3 text-white/70">
-              Your registered car is a larger category than your
-              current plan covers, so it can&apos;t be washed yet.
-              Activate it with a one-off top-up in your profile, or it
-              activates free when you renew.
+              {allPending
+                ? "Your registered car is a larger category than your current plan covers, so it can't be washed yet. Activate it with a one-off top-up in your profile, or it activates free when you renew."
+                : "Your plan covers fewer cars than you have registered, and none of your covered cars can be washed right now. Upgrade your plan or check your cars in your profile."}
             </p>
             <Link
               href="/app/profile"
@@ -194,6 +220,16 @@ function ScanInner() {
               {totalRemaining} {totalRemaining === 1 ? "wash" : "washes"}{" "}
               remaining
             </p>
+            {notCoveredLabels.length > 0 && (
+              <p className="mx-auto mt-3 max-w-xs rounded-2xl bg-[#111a14]/10 px-4 py-3 text-xs text-white/80">
+                Note: {notCoveredLabels.join(", ")}{" "}
+                {notCoveredLabels.length === 1 ? "is" : "are"} not
+                covered by your plan (it covers fewer cars than you
+                have registered) and can&apos;t be washed — upgrade
+                your plan to cover{" "}
+                {notCoveredLabels.length === 1 ? "it" : "them"}.
+              </p>
+            )}
             {pendingLabels.length > 0 && (
               <p className="mx-auto mt-3 max-w-xs rounded-2xl bg-[#111a14]/10 px-4 py-3 text-xs text-white/80">
                 Note: {pendingLabels.join(", ")}{" "}

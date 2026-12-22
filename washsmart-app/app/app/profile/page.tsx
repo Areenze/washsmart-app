@@ -20,6 +20,7 @@ import {
   getVehicles,
   getVehicleSwapStatus,
   isCategoryPricingActive,
+  isIntegrityLocksActive,
   saveProfile,
   saveVehicles,
   type VehicleSwapStatus,
@@ -33,6 +34,7 @@ import {
   classifyVehicleLabel,
   VEHICLE_CLASSES,
   VEHICLE_CLASS_LABEL,
+  VEHICLE_CLASS_RANK,
   VEHICLE_CLASS_SHORT,
   type VehicleClass,
 } from "@/lib/vehicle-class";
@@ -59,6 +61,9 @@ export default function ProfilePage() {
   const [loadAttempt, setLoadAttempt] = useState(0);
   // Category pricing (migration_055).
   const [categoryActive, setCategoryActive] = useState(false);
+  // Integrity locks (migration_058): raise-only category chips +
+  // plan car-cap coverage state. Hidden until the migration runs.
+  const [locksActive, setLocksActive] = useState(false);
   const [topupBusy, setTopupBusy] = useState<string | null>(null);
   const classOptions: VehicleClass[] = categoryActive
     ? [...VEHICLE_CLASSES]
@@ -77,6 +82,7 @@ export default function ProfilePage() {
         setLoadError(true);
       }
       setCategoryActive(await isCategoryPricingActive().catch(() => false));
+      setLocksActive(await isIntegrityLocksActive().catch(() => false));
       setCarLimit(await getMyCarLimit().catch(() => 4));
       setSwapStatus(await getVehicleSwapStatus().catch(() => null));
       // Error-aware admin check: a failed check keeps the previous value so
@@ -351,10 +357,17 @@ export default function ProfilePage() {
       <Card className="mt-6">
         <h2 className="text-lg font-bold">My vehicles</h2>
         <p className="mt-1 text-sm text-gray-400">
-          {vehicles.length} of {carLimit} car{carLimit === 1 ? "" : "s"}{" "}
-          covered by your current plan.
+          {locksActive && subscription
+            ? `${Math.min(vehicles.length, carLimit)} of ${carLimit} car${
+                carLimit === 1 ? "" : "s"
+              } covered by your current plan.`
+            : `${vehicles.length} of ${carLimit} car${
+                carLimit === 1 ? "" : "s"
+              } covered by your current plan.`}
           {vehicles.length >= carLimit &&
-            " Upgrade your plan to register more."}
+            (locksActive && subscription && vehicles.length > carLimit
+              ? " Cars beyond your plan's cover can't be washed until you upgrade or remove a covered car."
+              : " Upgrade your plan to register more.")}
         </p>
         {swapStatus?.cycleEndsAt &&
           (() => {
@@ -382,7 +395,15 @@ export default function ProfilePage() {
           </p>
         ) : (
           <div className="mt-4 space-y-3">
-            {vehicles.map((v) => (
+            {vehicles.map((v, vi) => {
+              const detected = classifyVehicleLabel(v.label);
+              const notCovered =
+                locksActive &&
+                !!subscription &&
+                subscription.planId !== "referral" &&
+                subscription.planId !== "gift" &&
+                vi >= carLimit;
+              return (
               <div
                 key={v.id}
                 className="flex items-center justify-between rounded-xl bg-[#0a0f0c] px-4 py-3"
@@ -397,25 +418,57 @@ export default function ProfilePage() {
                       {[v.plate, v.color].filter(Boolean).join(" · ") || "—"}
                     </p>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {classOptions.map((c) => (
-                        <button
-                          key={c}
-                          type="button"
-                          onClick={() => setVehicleClass(v.id, c)}
-                          className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
-                            v.bodyClass === c
-                              ? "bg-[#20a957] text-white"
-                              : "bg-white/10 text-gray-400"
-                          }`}
-                        >
-                          {categoryActive
-                            ? VEHICLE_CLASS_SHORT[c]
-                            : c === "saloon"
-                              ? "Saloon"
-                              : "SUV"}
-                        </button>
-                      ))}
+                      {classOptions.map((c) => {
+                        const belowDetected =
+                          locksActive &&
+                          VEHICLE_CLASS_RANK[c] <
+                            VEHICLE_CLASS_RANK[detected];
+                        return (
+                          <button
+                            key={c}
+                            type="button"
+                            disabled={belowDetected}
+                            title={
+                              belowDetected
+                                ? `Auto-detected as ${VEHICLE_CLASS_LABEL[detected]} — category can be raised, not lowered`
+                                : undefined
+                            }
+                            onClick={() => setVehicleClass(v.id, c)}
+                            className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                              v.bodyClass === c
+                                ? "bg-[#20a957] text-white"
+                                : "bg-white/10 text-gray-400"
+                            } ${belowDetected ? "cursor-not-allowed opacity-35" : ""}`}
+                          >
+                            {categoryActive
+                              ? VEHICLE_CLASS_SHORT[c]
+                              : c === "saloon"
+                                ? "Saloon"
+                                : "SUV"}
+                          </button>
+                        );
+                      })}
                     </div>
+                    {locksActive && (
+                      <p className="mt-1 text-[11px] text-gray-500">
+                        Auto-detected as {VEHICLE_CLASS_LABEL[detected]} —
+                        category can be raised, not lowered. Wrong
+                        detection? Contact Support.
+                      </p>
+                    )}
+                    {notCovered && (
+                      <div className="mt-2">
+                        <span className="inline-block rounded-full bg-red-500/10 px-2.5 py-1 text-[11px] font-bold text-red-400">
+                          Not covered on your plan
+                        </span>
+                        <p className="mt-1.5 text-xs text-gray-400">
+                          Your plan covers your first {carLimit} car
+                          {carLimit === 1 ? "" : "s"}. Upgrade to wash
+                          this car, or remove a covered car and this one
+                          takes its place.
+                        </p>
+                      </div>
+                    )}
                     {categoryActive && v.pendingActivation && (
                       <div className="mt-2">
                         <span className="inline-block rounded-full bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-200">
@@ -458,7 +511,8 @@ export default function ProfilePage() {
                   Remove
                 </button>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
         <div className="mt-5 grid gap-3 border-t pt-5 sm:grid-cols-3">
@@ -488,19 +542,33 @@ export default function ProfilePage() {
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-gray-400">Category:</span>
           {classOptions.map((c) => {
-            const active =
-              (newVehicleClass ?? classifyVehicleLabel(newVehicle.label)) ===
-              c;
+            const detectedNew = classifyVehicleLabel(newVehicle.label);
+            const chosen = newVehicleClass ?? detectedNew;
+            const effective =
+              locksActive &&
+              VEHICLE_CLASS_RANK[chosen] < VEHICLE_CLASS_RANK[detectedNew]
+                ? detectedNew
+                : chosen;
+            const active = effective === c;
+            const belowDetected =
+              locksActive &&
+              VEHICLE_CLASS_RANK[c] < VEHICLE_CLASS_RANK[detectedNew];
             return (
               <button
                 key={c}
                 type="button"
+                disabled={belowDetected}
+                title={
+                  belowDetected
+                    ? `Auto-detected as ${VEHICLE_CLASS_LABEL[detectedNew]} — category can be raised, not lowered`
+                    : undefined
+                }
                 onClick={() => setNewVehicleClass(c)}
                 className={`rounded-full px-3 py-1.5 text-xs font-bold ${
                   active
                     ? "bg-[#20a957] text-white"
                     : "bg-white/10 text-gray-400"
-                }`}
+                } ${belowDetected ? "cursor-not-allowed opacity-35" : ""}`}
               >
                 {categoryActive
                   ? VEHICLE_CLASS_SHORT[c]
@@ -509,7 +577,9 @@ export default function ProfilePage() {
             );
           })}
           <span className="text-xs text-gray-500">
-            Auto-detected from the car — tap to correct it.
+            {locksActive
+              ? "Auto-detected from the car — category can be raised, not lowered."
+              : "Auto-detected from the car — tap to correct it."}
             {categoryActive
               ? " Your plan is priced by your largest car category; adding a larger car mid-cycle needs a top-up or waits for renewal."
               : ""}

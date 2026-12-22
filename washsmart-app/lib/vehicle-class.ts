@@ -7,9 +7,12 @@
  *   suv       ₦3,000                    ₦2,500
  *   large     ₦3,500                    ₦3,000
  *
- * Auto-classified from the registered make/model label; the
- * subscriber can correct it on their profile. The SQL backfill in
- * migration_055 uses the same model lists — keep them in sync.
+ * Auto-classified from the registered make/model label. Since
+ * migration_058 the subscriber may only RAISE the category above
+ * detection, never lower it (raise-only lock, Mm 2026-12-22);
+ * public.classify_vehicle_label() in migration_058 mirrors the
+ * token/phrase lists below — KEEP THEM IN SYNC: editing a list
+ * here means re-issuing that SQL function, and vice versa.
  * Before migration_055 the DB check constraint only allows
  * 'saloon' | 'suv'; writes of the new values are clamped by
  * saveVehicles (lib/db/store.ts) until the migration runs. */

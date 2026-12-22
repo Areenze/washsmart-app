@@ -13,6 +13,7 @@ import {
   getProfile,
   getVehicles,
   isCategoryPricingActive,
+  isIntegrityLocksActive,
   saveVehicles,
   setProfileArea,
 } from "@/lib/db/store";
@@ -21,6 +22,7 @@ import {
   classifyVehicleLabel,
   VEHICLE_CLASSES,
   VEHICLE_CLASS_LABEL,
+  VEHICLE_CLASS_RANK,
   type VehicleClass,
 } from "@/lib/vehicle-class";
 
@@ -74,8 +76,11 @@ function OnboardingInner() {
   // Category pricing (migration_055): 4 categories once live, the
   // legacy Saloon/SUV pair before that.
   const [categoryActive, setCategoryActive] = useState(false);
+  // Integrity locks (migration_058): raise-only category picker.
+  const [locksActive, setLocksActive] = useState(false);
   useEffect(() => {
     isCategoryPricingActive().then(setCategoryActive).catch(() => {});
+    isIntegrityLocksActive().then(setLocksActive).catch(() => {});
   }, []);
   const classOptions: VehicleClass[] = categoryActive
     ? [...VEHICLE_CLASSES]
@@ -147,7 +152,14 @@ function OnboardingInner() {
         label: d.label.trim(),
         plate: d.plate.trim().toUpperCase(),
         color: d.color.trim(),
-        bodyClass: d.bodyClass ?? classifyVehicleLabel(d.label),
+        bodyClass: (() => {
+          const detected = classifyVehicleLabel(d.label);
+          const chosen = d.bodyClass ?? detected;
+          return locksActive &&
+            VEHICLE_CLASS_RANK[chosen] < VEHICLE_CLASS_RANK[detected]
+            ? detected
+            : chosen;
+        })(),
       }));
       await saveVehicles(vehicles);
       await setProfileArea(area.trim());
@@ -263,18 +275,34 @@ function OnboardingInner() {
                   }
                 >
                   {classOptions.map((c) => {
-                    const active =
-                      (d.bodyClass ?? classifyVehicleLabel(d.label)) === c;
+                    const detected = classifyVehicleLabel(d.label);
+                    const chosen = d.bodyClass ?? detected;
+                    const effective =
+                      locksActive &&
+                      VEHICLE_CLASS_RANK[chosen] <
+                        VEHICLE_CLASS_RANK[detected]
+                        ? detected
+                        : chosen;
+                    const active = effective === c;
+                    const belowDetected =
+                      locksActive &&
+                      VEHICLE_CLASS_RANK[c] < VEHICLE_CLASS_RANK[detected];
                     return (
                       <button
                         key={c}
                         type="button"
+                        disabled={belowDetected}
+                        title={
+                          belowDetected
+                            ? `Auto-detected as ${VEHICLE_CLASS_LABEL[detected]} — category can be raised, not lowered`
+                            : undefined
+                        }
                         onClick={() => setDraft(i, { bodyClass: c })}
                         className={`flex-1 rounded-full px-2 py-2 text-xs font-bold sm:text-sm ${
                           active
                             ? "bg-[#20a957] text-white"
                             : "bg-white/10 text-gray-400"
-                        }`}
+                        } ${belowDetected ? "cursor-not-allowed opacity-35" : ""}`}
                       >
                         {VEHICLE_CLASS_LABEL[c]}
                       </button>
@@ -282,8 +310,9 @@ function OnboardingInner() {
                   })}
                 </div>
                 <p className="mt-1 text-xs text-gray-500">
-                  Auto-detected from the make &amp; model — tap to correct
-                  it.
+                  {locksActive
+                    ? "Auto-detected from the make & model — category can be raised, not lowered. Wrong detection? Contact Support."
+                    : "Auto-detected from the make & model — tap to correct it."}
                   {categoryActive
                     ? " Your plan is priced by your largest car category."
                     : ""}

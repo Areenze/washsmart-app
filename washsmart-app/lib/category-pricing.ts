@@ -110,3 +110,25 @@ export async function categoryPricingActive(sb: {
 export function resetCategoryPricingProbe(): void {
   probeCache = null;
 }
+
+/* ---------- migration_058 detection (integrity locks) ----------
+ * Plan car-cap enforcement + raise-only category activate only
+ * once migration_058 has run. Until then the UI must behave
+ * exactly as before (chips freely tappable, no not-covered state,
+ * no checkout cap warning). Same fail-soft pattern as above: only
+ * a positive probe is cached. */
+
+let locksProbeCache: boolean | null = null;
+
+export async function integrityLocksActive(sb: {
+  rpc: (fn: string) => PromiseLike<{ data: unknown; error: unknown }>;
+}): Promise<boolean> {
+  if (locksProbeCache) return true;
+  try {
+    const { data, error } = await sb.rpc("integrity_locks_active");
+    if (!error && data === true) locksProbeCache = true;
+    return !error && data === true;
+  } catch {
+    return false;
+  }
+}

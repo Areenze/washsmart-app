@@ -18,6 +18,7 @@ import {
   getProfile,
   getVehicles,
   isCategoryPricingActive,
+  isIntegrityLocksActive,
   isEmailRegistered,
   sendSignInLink,
   setVerifyPending,
@@ -73,6 +74,9 @@ function CheckoutInner() {
   // largest-car price; logged-out visitors see "from" pricing.
   const [quote, setQuote] = useState<PlanQuote | null>(null);
   const [categoryActive, setCategoryActive] = useState(false);
+  // Integrity locks (migration_058): warn when registered cars
+  // exceed the chosen plan's car cap.
+  const [locksActive, setLocksActive] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -93,6 +97,9 @@ function CheckoutInner() {
       setPlan(found);
       isCategoryPricingActive()
         .then(setCategoryActive)
+        .catch(() => {});
+      isIntegrityLocksActive()
+        .then(setLocksActive)
         .catch(() => {});
       try {
         const p = await getProfile();
@@ -286,6 +293,20 @@ function CheckoutInner() {
             <p className="mt-2 text-xs font-semibold text-[#48d87c]">
               🎉 Promo price applied — standard price ₦{standardAmount(quote?.price ?? plan.amount, plan.washes).toLocaleString("en-NG")} applies after the promo period.
             </p>
+            {locksActive &&
+              vehicles !== null &&
+              vehicles.length > plan.carLimit && (
+                <p className="mt-3 rounded-xl bg-amber-500/10 p-3 text-xs font-semibold text-amber-200">
+                  {plan.name} covers {plan.carLimit} car
+                  {plan.carLimit === 1 ? "" : "s"} — you have{" "}
+                  {vehicles.length} registered, so{" "}
+                  {vehicles.length - plan.carLimit} of your cars
+                  won&apos;t wash on this plan. Only your first{" "}
+                  {plan.carLimit} registered car
+                  {plan.carLimit === 1 ? " is" : "s are"} covered;
+                  upgrade for more cover.
+                </p>
+              )}
             <div className="mt-3 flex justify-between border-t border-[#20a957]/20 pt-3 font-bold">
               <span>Total due today</span>
               <span className="text-[#48d87c]">

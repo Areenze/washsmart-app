@@ -30,6 +30,7 @@ import {
 import {
   categoryPricingActive,
   categoryTopup,
+  integrityLocksActive,
   planPriceForCategory,
 } from "../category-pricing";
 import type {
@@ -1498,6 +1499,19 @@ export async function saveVehicles(v: Vehicle[]): Promise<void> {
     const { error } = await sb.from("vehicles").delete().in("id", toDelete);
     if (error) throw error;
   }
+  // Raise-only category (migration_058): never write a category
+  // below auto-detection. The DB trigger clamps too; doing it here
+  // keeps the returned state honest. Gated on the probe so
+  // pre-058 behaviour is unchanged.
+  if (await isIntegrityLocksActive().catch(() => false)) {
+    v = v.map((x) => {
+      const detected = classifyVehicleLabel(x.label);
+      const cls = x.bodyClass ?? detected;
+      return VEHICLE_CLASS_RANK[cls] < VEHICLE_CLASS_RANK[detected]
+        ? { ...x, bodyClass: detected }
+        : x;
+    });
+  }
   // Before migration_055 the body_class check only allows
   // 'saloon' | 'suv': clamp the new categories (compact→saloon,
   // large→suv) and retry once on a check violation. The 055
@@ -1733,6 +1747,13 @@ export async function isCategoryPricingActive(): Promise<boolean> {
   return categoryPricingActive(getSupabase());
 }
 
+/** True once migration_058 has run (plan car-cap enforcement +
+ * raise-only category); before that the locks' UI stays hidden and
+ * behaviour is exactly as today. */
+export async function isIntegrityLocksActive(): Promise<boolean> {
+  return integrityLocksActive(getSupabase());
+}
+
 /**
  * Category a new purchase prices at: the largest registered car
  * (pending cars included — renewing activates them), saloon when no
@@ -1966,6 +1987,9 @@ export interface SubscriberVehicle {
   /** Larger category than the pack was priced at; not washable
    * until top-up/renewal (migration_055). */
   pendingActivation?: boolean;
+  /** Inside the plan's car cap (first N registered cars).
+   * Undefined before migration_058 — treat as covered. */
+  covered?: boolean;
 }
 
 function parseInspectVehicles(raw: any): SubscriberVehicle[] {
@@ -1976,6 +2000,7 @@ function parseInspectVehicles(raw: any): SubscriberVehicle[] {
     plate: v.plate ?? "",
     bodyClass: isVehicleClass(v.body_class) ? v.body_class : "saloon",
     pendingActivation: !!v.pending_activation,
+    covered: typeof v.covered === "boolean" ? v.covered : undefined,
   }));
 }
 
@@ -2059,9 +2084,11 @@ export async function redeemWash(
   }
   if (error || !data || data.length === 0) {
     const msg = error?.message ?? "";
-    const reason: RedeemFailure = msg.includes("pending activation") ||
-        msg.includes("above the plan category")
-      ? "vehicle-pending"
+    const reason: RedeemFailure = msg.includes("not covered by plan")
+      ? "vehicle-not-covered"
+      : msg.includes("pending activation") ||
+          msg.includes("above the plan category")
+        ? "vehicle-pending"
       : msg.includes("select the vehicle")
         ? "vehicle-required"
       : msg.includes("already used")
@@ -2215,7 +2242,9 @@ export async function redeemWashByCode(
     const msg = error?.message ?? "";
     const reason: RedeemFailure = msg.includes("locked")
       ? "code-locked"
-      : msg.includes("pending activation") ||
+      : msg.includes("not covered by plan")
+        ? "vehicle-not-covered"
+        : msg.includes("pending activation") ||
           msg.includes("above the plan category")
         ? "vehicle-pending"
         : msg.includes("select the vehicle")
