@@ -20,7 +20,18 @@
 import { getSupabase } from "./supabase";
 import { notifySoon } from "./notifications";
 import { normalizePhone } from "../phone";
-import { classifyVehicleLabel, type VehicleClass } from "../vehicle-class";
+import {
+  classifyVehicleLabel,
+  isVehicleClass,
+  largestVehicleClass,
+  VEHICLE_CLASS_RANK,
+  type VehicleClass,
+} from "../vehicle-class";
+import {
+  categoryPricingActive,
+  categoryTopup,
+  planPriceForCategory,
+} from "../category-pricing";
 import type {
   LedgerEntry,
   LocationRequest,
@@ -45,8 +56,10 @@ export const PARTNER_SESSION_KEY = "washsmart_partner_session";
 
 /** QR tokens are valid for 5 minutes (matches issue_wash_token default). */
 export const TOKEN_TTL_MS = 300_000;
-/** WashSMART commission taken on partner gross at settlement (10%). */
-export const SETTLEMENT_FEE_RATE = 0.1;
+/** No WashSMART fee at settlement: category rates are net to partner
+ * (Mm, 2026-12-22). Margin is the subscriber/partner spread only.
+ * Kept as a named zero so display maths stays explicit. */
+export const SETTLEMENT_FEE_RATE = 0;
 
 /** Page through a PostgREST query past the 1,000-row default cap
  *  (bug S-M4 — money-path reads must never silently truncate). The
@@ -194,8 +207,10 @@ function mapPartner(r: any): Partner {
     email: r.email,
     partnerId: r.partner_id,
     settlementRate: r.settlement_rate ?? 1700,
+    settlementRateCompact: r.settlement_rate_compact ?? 1500,
     settlementRateSaloon: r.settlement_rate_saloon ?? 1700,
     settlementRateSuv: r.settlement_rate_suv ?? 2000,
+    settlementRateLarge: r.settlement_rate_large ?? 3000,
     bankName: r.bank_name ?? "—",
     bankLast4: r.bank_account_last4 ?? "————",
     bankAccountName: r.bank_account_name ?? undefined,
@@ -340,6 +355,9 @@ function mapSubscription(r: any, email: string): Subscription {
     startedAt: r.started_at,
     expiresAt: r.renews_at, // DB column renews_at now stores the credit expiry
     email,
+    pricedCategory: isVehicleClass(r.priced_category)
+      ? r.priced_category
+      : undefined,
   };
 }
 
@@ -356,7 +374,7 @@ function mapWashTx(r: any): WashTransaction {
     payout: r.payout,
     scannedByName: r.scanned_by_name ?? null,
     scannedByStaffId: r.scanned_by_staff_id ?? null,
-    vehicleClass: r.vehicle_class ?? null,
+    vehicleClass: isVehicleClass(r.vehicle_class) ? r.vehicle_class : null,
   };
 }
 
@@ -820,7 +838,21 @@ export async function getPartnerPublic(
 }
 
 export async function getPartner(id: string): Promise<Partner | undefined> {
-  const { data, error } = await getSupabase()
+  const sb = getSupabase();
+  // Category rate columns land with migration_055; fall back to the
+  // legacy column set (mapPartner defaults the new rates) until then.
+  const full = await sb
+    .from("partners")
+    .select(
+      PARTNER_COLS.replace(
+        "settlement_rate_suv",
+        "settlement_rate_compact,settlement_rate_suv,settlement_rate_large"
+      )
+    )
+    .eq("id", id)
+    .maybeSingle();
+  if (!full.error) return full.data ? mapPartner(full.data) : undefined;
+  const { data, error } = await sb
     .from("partners")
     .select(PARTNER_COLS)
     .eq("id", id)
@@ -1259,22 +1291,32 @@ export async function getVehicles(): Promise<Vehicle[]> {
   const user = await currentUser();
   if (!user) return [];
   const sb = getSupabase();
-  // body_class lands with migration_047; until it runs, fall back to
-  // the legacy column set and classify from the label client-side.
+  // body_class lands with migration_047, pending_activation with
+  // migration_055; until they run, fall back to the legacy column
+  // sets and classify from the label client-side.
   let rows: any[] | null = null;
   const full = await sb
     .from("vehicles")
-    .select("id,label,plate,color,body_class")
+    .select("id,label,plate,color,body_class,pending_activation")
     .eq("owner_id", user.id)
     .order("created_at");
   if (full.error) {
-    const legacy = await sb
+    const mid = await sb
       .from("vehicles")
-      .select("id,label,plate,color")
+      .select("id,label,plate,color,body_class")
       .eq("owner_id", user.id)
       .order("created_at");
-    if (legacy.error) throw legacy.error;
-    rows = legacy.data;
+    if (mid.error) {
+      const legacy = await sb
+        .from("vehicles")
+        .select("id,label,plate,color")
+        .eq("owner_id", user.id)
+        .order("created_at");
+      if (legacy.error) throw legacy.error;
+      rows = legacy.data;
+    } else {
+      rows = mid.data;
+    }
   } else {
     rows = full.data;
   }
@@ -1283,7 +1325,10 @@ export async function getVehicles(): Promise<Vehicle[]> {
     label: v.label,
     plate: v.plate ?? "",
     color: v.color ?? "",
-    bodyClass: (v.body_class as VehicleClass) ?? classifyVehicleLabel(v.label ?? ""),
+    bodyClass: isVehicleClass(v.body_class)
+      ? v.body_class
+      : classifyVehicleLabel(v.label ?? ""),
+    pendingActivation: !!v.pending_activation,
   }));
 }
 
@@ -1453,29 +1498,49 @@ export async function saveVehicles(v: Vehicle[]): Promise<void> {
     const { error } = await sb.from("vehicles").delete().in("id", toDelete);
     if (error) throw error;
   }
+  // Before migration_055 the body_class check only allows
+  // 'saloon' | 'suv': clamp the new categories (compact→saloon,
+  // large→suv) and retry once on a check violation. The 055
+  // backfill reclassifies from the label, so nothing is lost.
+  const legacyClass = (c: VehicleClass): string =>
+    c === "compact" ? "saloon" : c === "large" ? "suv" : c;
+  const isCheckViolation = (e: any) =>
+    e?.code === "23514" || /body_class/.test(e?.message ?? "");
   for (const x of v.filter((x) => existingIds.has(x.id))) {
-    const { error } = await sb
-      .from("vehicles")
-      .update({
-        label: x.label,
-        plate: x.plate || null,
-        color: x.color || null,
-        body_class: x.bodyClass ?? classifyVehicleLabel(x.label),
-      })
-      .eq("id", x.id);
+    const cls = x.bodyClass ?? classifyVehicleLabel(x.label);
+    const row = {
+      label: x.label,
+      plate: x.plate || null,
+      color: x.color || null,
+      body_class: cls as string,
+    };
+    let { error } = await sb.from("vehicles").update(row).eq("id", x.id);
+    if (error && isCheckViolation(error)) {
+      ({ error } = await sb
+        .from("vehicles")
+        .update({ ...row, body_class: legacyClass(cls) })
+        .eq("id", x.id));
+    }
     if (error) throw friendlyVehicleError(error);
   }
   const fresh = v.filter((x) => !existingIds.has(x.id));
   if (fresh.length > 0) {
-    const { error } = await sb.from("vehicles").insert(
-      fresh.map((x) => ({
-        owner_id: user.id,
-        label: x.label,
-        plate: x.plate || null,
-        color: x.color || null,
-        body_class: x.bodyClass ?? classifyVehicleLabel(x.label),
-      }))
-    );
+    const rows = fresh.map((x) => ({
+      owner_id: user.id,
+      label: x.label,
+      plate: x.plate || null,
+      color: x.color || null,
+      body_class: (x.bodyClass ?? classifyVehicleLabel(x.label)) as string,
+    }));
+    let { error } = await sb.from("vehicles").insert(rows);
+    if (error && isCheckViolation(error)) {
+      ({ error } = await sb.from("vehicles").insert(
+        rows.map((r) => ({
+          ...r,
+          body_class: legacyClass(r.body_class as VehicleClass),
+        }))
+      ));
+    }
     if (error) throw friendlyVehicleError(error);
   }
 }
@@ -1611,14 +1676,30 @@ export async function getWashSummary(): Promise<WashSummary> {
   };
   const user = await currentUser();
   if (!user) return empty;
-  const { data, error } = await getSupabase()
+  const sb = getSupabase();
+  // priced_category lands with migration_055; fall back to the
+  // legacy column set until it runs.
+  let data: any[] | null = null;
+  const full = await sb
     .from("subscriptions")
-    .select(SUB_COLS)
+    .select(`${SUB_COLS},priced_category`)
     .eq("owner_id", user.id)
     .eq("status", "active")
     .order("created_at", { ascending: false })
     .limit(25);
-  if (error) throw error;
+  if (full.error) {
+    const legacy = await sb
+      .from("subscriptions")
+      .select(SUB_COLS)
+      .eq("owner_id", user.id)
+      .eq("status", "active")
+      .order("created_at", { ascending: false })
+      .limit(25);
+    if (legacy.error) throw legacy.error;
+    data = legacy.data;
+  } else {
+    data = full.data;
+  }
   const email = await profileEmail();
   const now = Date.now();
   // 30-day credits: a row past its expiry is dead, even if it still says
@@ -1641,6 +1722,87 @@ export async function getWashSummary(): Promise<WashSummary> {
     totalRemaining: live.reduce((n, s) => n + s.washesRemaining, 0),
     bonusRemaining: bonuses.reduce((n, s) => n + s.washesRemaining, 0),
     bonuses,
+  };
+}
+
+/* ---------------- category pricing (migration_055) ---------------- */
+
+/** True once migration_055 has run; before that every price and
+ * picker behaves exactly as the pre-category app. */
+export async function isCategoryPricingActive(): Promise<boolean> {
+  return categoryPricingActive(getSupabase());
+}
+
+/**
+ * Category a new purchase prices at: the largest registered car
+ * (pending cars included — renewing activates them), saloon when no
+ * car is registered yet.
+ */
+export async function getPurchaseCategory(): Promise<VehicleClass> {
+  const vehicles = await getVehicles().catch(() => [] as Vehicle[]);
+  return largestVehicleClass(vehicles.map((v) => v.bodyClass)) ?? "saloon";
+}
+
+export interface PlanQuote {
+  /** Category pricing live (migration_055 run). */
+  active: boolean;
+  category: VehicleClass;
+  /** Plan price at that category (saloon anchor before 055). */
+  price: number;
+  /** Rollover top-up: rolled credits × per-wash difference when the
+   * renewal category is larger than the current pack's. */
+  rolloverTopup: number;
+  rolledCredits: number;
+  /** price + rolloverTopup, before any promo discount. */
+  total: number;
+}
+
+/**
+ * Display quote for buying/renewing `plan`. The server recomputes
+ * authoritatively at /api/paystack/initiate; this mirrors it so the
+ * amount shown is the amount charged.
+ */
+export async function getPlanQuote(plan: Plan): Promise<PlanQuote> {
+  const active = await isCategoryPricingActive();
+  if (!active) {
+    return {
+      active,
+      category: "saloon",
+      price: plan.amount,
+      rolloverTopup: 0,
+      rolledCredits: 0,
+      total: plan.amount,
+    };
+  }
+  const category = await getPurchaseCategory();
+  const price = planPriceForCategory(plan, category);
+  // Rollover source: the live paid pack, or an expired pack still
+  // inside its grace window with credits left (migration_031/037).
+  const summary = await getWashSummary().catch(() => null);
+  let rolloverTopup = 0;
+  let rolledCredits = 0;
+  const primary = summary?.primary;
+  if (
+    primary &&
+    primary.planId !== "referral" &&
+    primary.planId !== "gift" &&
+    primary.pricedCategory &&
+    primary.washesRemaining > 0
+  ) {
+    rolledCredits = primary.washesRemaining;
+    rolloverTopup = categoryTopup(
+      primary.pricedCategory,
+      category,
+      rolledCredits
+    );
+  }
+  return {
+    active,
+    category,
+    price,
+    rolloverTopup,
+    rolledCredits: rolloverTopup > 0 ? rolledCredits : 0,
+    total: price + rolloverTopup,
   };
 }
 
@@ -1801,6 +1963,9 @@ export interface SubscriberVehicle {
   label: string;
   plate: string;
   bodyClass: VehicleClass;
+  /** Larger category than the pack was priced at; not washable
+   * until top-up/renewal (migration_055). */
+  pendingActivation?: boolean;
 }
 
 function parseInspectVehicles(raw: any): SubscriberVehicle[] {
@@ -1809,7 +1974,8 @@ function parseInspectVehicles(raw: any): SubscriberVehicle[] {
     id: v.id,
     label: v.label ?? "",
     plate: v.plate ?? "",
-    bodyClass: (v.body_class as VehicleClass) ?? "saloon",
+    bodyClass: isVehicleClass(v.body_class) ? v.body_class : "saloon",
+    pendingActivation: !!v.pending_activation,
   }));
 }
 
@@ -1858,6 +2024,9 @@ export async function inspectToken(
     startedAt: "",
     expiresAt: "",
     email: "",
+    pricedCategory: isVehicleClass(r.priced_category)
+      ? r.priced_category
+      : undefined,
     subscriberName: r.subscriber_name ?? "",
   };
   return { ok: true, subscription, vehicles: parseInspectVehicles(r.vehicles) };
@@ -1890,8 +2059,11 @@ export async function redeemWash(
   }
   if (error || !data || data.length === 0) {
     const msg = error?.message ?? "";
-    const reason: RedeemFailure = msg.includes("select the vehicle")
-      ? "vehicle-required"
+    const reason: RedeemFailure = msg.includes("pending activation") ||
+        msg.includes("above the plan category")
+      ? "vehicle-pending"
+      : msg.includes("select the vehicle")
+        ? "vehicle-required"
       : msg.includes("already used")
         ? "already-used"
         : msg.includes("expired")
@@ -2012,6 +2184,9 @@ export async function inspectCode(
     startedAt: "",
     expiresAt: "",
     email: "",
+    pricedCategory: isVehicleClass(r.priced_category)
+      ? r.priced_category
+      : undefined,
     subscriberName: r.subscriber_name ?? "",
   };
   return { ok: true, subscription, vehicles: parseInspectVehicles(r.vehicles) };
@@ -2040,7 +2215,10 @@ export async function redeemWashByCode(
     const msg = error?.message ?? "";
     const reason: RedeemFailure = msg.includes("locked")
       ? "code-locked"
-      : msg.includes("select the vehicle")
+      : msg.includes("pending activation") ||
+          msg.includes("above the plan category")
+        ? "vehicle-pending"
+        : msg.includes("select the vehicle")
         ? "vehicle-required"
         : msg.includes("already used")
           ? "already-used"
@@ -2262,6 +2440,52 @@ export async function getSettlement(
  * its washes, its gross, and ITS pay date (20th for 1–15 washes, 5th
  * of next month for 16–end washes).
  */
+/** Washes + gross grouped by vehicle category, largest first —
+ * the settlement-statement breakdown (migration_055). Washes
+ * recorded before vehicle_class existed count as saloon. */
+export function categoryBreakdown(
+  txs: { vehicleClass?: string | null; payout: number }[]
+): { category: string; washes: number; gross: number }[] {
+  const m = new Map<string, { category: string; washes: number; gross: number }>();
+  for (const t of txs) {
+    const category = isVehicleClass(t.vehicleClass)
+      ? t.vehicleClass
+      : "saloon";
+    const row = m.get(category) ?? { category, washes: 0, gross: 0 };
+    row.washes += 1;
+    row.gross += t.payout ?? 0;
+    m.set(category, row);
+  }
+  return [...m.values()].sort(
+    (a, b) =>
+      VEHICLE_CLASS_RANK[b.category as VehicleClass] -
+      VEHICLE_CLASS_RANK[a.category as VehicleClass]
+  );
+}
+
+/** Category breakdown for a set of ledger wash refs (statement). */
+export async function categoryBreakdownForRefs(
+  refs: (string | null | undefined)[]
+): Promise<{ category: string; washes: number; gross: number }[]> {
+  const ids = refs.filter(Boolean) as string[];
+  if (ids.length === 0) return [];
+  try {
+    const { data } = await getSupabase()
+      .from("wash_transactions")
+      .select("vehicle_class,payout")
+      .in("id", ids);
+    if (!data) return [];
+    return categoryBreakdown(
+      (data as any[]).map((w) => ({
+        vehicleClass: w.vehicle_class,
+        payout: w.payout,
+      }))
+    );
+  } catch {
+    return [];
+  }
+}
+
 export async function getPendingSettlement(
   partnerId: string
 ): Promise<PendingSettlement> {
@@ -2270,7 +2494,7 @@ export async function getPendingSettlement(
   const entries = await fetchAllRows<any>((from, to) =>
     getSupabase()
       .from("ledger_entries")
-      .select("amount,created_at")
+      .select("amount,created_at,ref,label")
       .eq("partner_id", partnerId)
       .eq("kind", "wash_earning")
       .eq("status", "pending_settlement")
@@ -2299,17 +2523,52 @@ export async function getPendingSettlement(
   });
   const gross = inWindow.reduce((s, e) => s + (Number(e.amount) || 0), 0);
   const washsmartFee = Math.round(gross * SETTLEMENT_FEE_RATE);
+  // Category breakdown for the statement: ledger ref = wash id.
+  let byCategory: PendingSettlement["byCategory"];
+  try {
+    const refs = inWindow.map((e) => e.ref).filter(Boolean);
+    if (refs.length > 0) {
+      const { data: washes } = await getSupabase()
+        .from("wash_transactions")
+        .select("vehicle_class,payout")
+        .in("id", refs);
+      if (washes) {
+        byCategory = categoryBreakdown(
+          (washes as any[]).map((w) => ({
+            vehicleClass: w.vehicle_class,
+            payout: w.payout,
+          }))
+        );
+      }
+    }
+  } catch {
+    /* breakdown is display-only; totals above stand */
+  }
+  const extrasEntries = inWindow.filter((e) =>
+    String(e.label ?? "").startsWith("Extras session")
+  );
+  if (extrasEntries.length > 0) {
+    byCategory = [
+      ...(byCategory ?? []),
+      {
+        category: "Extras session",
+        washes: extrasEntries.length,
+        gross: extrasEntries.reduce((sum, e) => sum + (Number(e.amount) || 0), 0),
+      },
+    ];
+  }
   return {
     period: first.label.replace(/ \(.*\)$/, ""),
     periodStart: first.start.toISOString(),
     periodEnd: new Date(first.end.getTime() - 1).toISOString(),
-    washes: inWindow.length,
+    washes: inWindow.filter((e) => !String(e.label ?? "").startsWith("Extras session")).length,
     gross,
     washsmartFee,
     adjustments: 0,
     payable: gross - washsmartFee,
     settlementDate: first.payDate.toISOString(),
     rate,
+    byCategory,
   };
 }
 

@@ -21,6 +21,10 @@ import type {
   PendingSettlement,
   Settlement,
 } from "@/lib/db/types";
+import {
+  isVehicleClass,
+  VEHICLE_CLASS_LABEL,
+} from "@/lib/vehicle-class";
 
 function fmtSigned(n: number): string {
   if (n > 0) return "+" + fmtNaira(n);
@@ -39,7 +43,7 @@ const MONEY_FLOW: { title: string; body: string }[] = [
   },
   {
     title: "Earning accrues on your ledger",
-    body: "Each verified wash adds one ledger line at your agreed settlement rate. Nothing is paid out yet.",
+    body: "Each verified wash adds one ledger line at the settlement rate for that car's category. Nothing is paid out yet.",
   },
   {
     title: "Twice-monthly settlement",
@@ -181,11 +185,24 @@ export default function EarningsPage() {
             label={`Gross earnings (${pending.washes} verified washes)`}
             value={fmtNaira(pending.gross)}
           />
-          <BreakdownRow
-            label="WashSMART fees"
-            value={fmtSigned(-pending.washsmartFee)}
-            negative
-          />
+          {(pending.byCategory ?? []).map((row) => (
+            <BreakdownRow
+              key={row.category}
+              label={`· ${
+                isVehicleClass(row.category)
+                  ? VEHICLE_CLASS_LABEL[row.category]
+                  : row.category
+              } — ${row.washes} wash${row.washes === 1 ? "" : "es"}`}
+              value={fmtNaira(row.gross)}
+            />
+          ))}
+          {pending.washsmartFee > 0 && (
+            <BreakdownRow
+              label="WashSMART fees"
+              value={fmtSigned(-pending.washsmartFee)}
+              negative
+            />
+          )}
           <BreakdownRow
             label="Adjustments"
             value={fmtSigned(pending.adjustments)}

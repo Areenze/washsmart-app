@@ -13,15 +13,20 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  getPlanQuote,
   getPlans,
   getProfile,
   getVehicles,
+  isCategoryPricingActive,
   isEmailRegistered,
   sendSignInLink,
   setVerifyPending,
+  type PlanQuote,
 } from "@/lib/db/store";
 import type { Plan, Vehicle } from "@/lib/db/types";
 import { standardAmount } from "@/lib/promo";
+import { planPriceForCategory } from "@/lib/category-pricing";
+import { VEHICLE_CLASS_LABEL } from "@/lib/vehicle-class";
 
 export default function CheckoutPage() {
   return (
@@ -64,6 +69,10 @@ function CheckoutInner() {
   // m-2: plan-load failure must not strand the buyer on "Loading…".
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  // Category pricing (migration_055): logged-in buyers see their
+  // largest-car price; logged-out visitors see "from" pricing.
+  const [quote, setQuote] = useState<PlanQuote | null>(null);
+  const [categoryActive, setCategoryActive] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -82,6 +91,9 @@ function CheckoutInner() {
         return;
       }
       setPlan(found);
+      isCategoryPricingActive()
+        .then(setCategoryActive)
+        .catch(() => {});
       try {
         const p = await getProfile();
         if (p) {
@@ -90,6 +102,7 @@ function CheckoutInner() {
           setPhone(p.phone ?? "");
           setLoggedIn(true);
           setVehicles(await getVehicles().catch(() => []));
+          setQuote(await getPlanQuote(found).catch(() => null));
         }
       } catch {
         /* logged-out: fill the form manually */
@@ -235,14 +248,54 @@ function CheckoutInner() {
           <div className="mt-6 rounded-2xl bg-[#20a957]/10 p-5">
             <div className="flex justify-between text-sm">
               <span className="text-gray-400">{plan.name} Plan (30-day credits)</span>
-              <span className="font-bold">{plan.price}</span>
+              <span className="font-bold">
+                {categoryActive && !quote ? "from " : ""}₦
+                {(quote?.price ??
+                  (categoryActive
+                    ? planPriceForCategory(plan, "compact")
+                    : plan.amount)
+                ).toLocaleString("en-NG")}
+              </span>
             </div>
+            {quote?.active && (
+              <p className="mt-2 text-xs text-gray-400">
+                Priced for your largest registered car category (
+                {VEHICLE_CLASS_LABEL[quote.category]}). One credit washes
+                any of your registered cars.
+              </p>
+            )}
+            {categoryActive && !quote && (
+              <p className="mt-2 text-xs text-gray-400">
+                Final price depends on your largest car category —
+                Compact ₦2,000 · Saloon ₦2,500 · SUV / Crossover ₦3,000
+                · Large ₦3,500 per wash. You&apos;ll see your exact
+                price after registering your car, before you pay.
+              </p>
+            )}
+            {quote && quote.rolloverTopup > 0 && (
+              <div className="mt-2 flex justify-between text-sm">
+                <span className="text-gray-400">
+                  Category top-up for {quote.rolledCredits} rolled-over
+                  wash{quote.rolledCredits === 1 ? "" : "es"}
+                </span>
+                <span className="font-bold">
+                  ₦{quote.rolloverTopup.toLocaleString("en-NG")}
+                </span>
+              </div>
+            )}
             <p className="mt-2 text-xs font-semibold text-[#48d87c]">
-              🎉 Promo price applied — standard price ₦{standardAmount(plan.amount, plan.washes).toLocaleString("en-NG")} applies after the promo period.
+              🎉 Promo price applied — standard price ₦{standardAmount(quote?.price ?? plan.amount, plan.washes).toLocaleString("en-NG")} applies after the promo period.
             </p>
             <div className="mt-3 flex justify-between border-t border-[#20a957]/20 pt-3 font-bold">
               <span>Total due today</span>
-              <span className="text-[#48d87c]">{plan.price}</span>
+              <span className="text-[#48d87c]">
+                {categoryActive && !quote ? "from " : ""}₦
+                {(quote?.total ??
+                  (categoryActive
+                    ? planPriceForCategory(plan, "compact")
+                    : plan.amount)
+                ).toLocaleString("en-NG")}
+              </span>
             </div>
           </div>
 
@@ -414,7 +467,13 @@ function CheckoutInner() {
                 : "cursor-not-allowed bg-white/15"
             }`}
           >
-            Pay {plan.price}
+            Pay{" "}
+            {categoryActive && !quote ? "from " : ""}₦
+            {(quote?.total ??
+              (categoryActive
+                ? planPriceForCategory(plan, "compact")
+                : plan.amount)
+            ).toLocaleString("en-NG")}
           </button>
 
           <p className="mt-3 text-center text-xs text-gray-500">

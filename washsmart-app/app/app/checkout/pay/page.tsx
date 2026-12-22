@@ -9,7 +9,14 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { getPlans, getProfile, getVehicles } from "@/lib/db/store";
+import {
+  getPlanQuote,
+  getPlans,
+  getProfile,
+  getVehicles,
+  type PlanQuote,
+} from "@/lib/db/store";
+import { VEHICLE_CLASS_LABEL } from "@/lib/vehicle-class";
 import { getSupabase } from "@/lib/db/supabase";
 import { validatePromo, type ValidatedPromo } from "@/lib/db/promos";
 import type { Plan } from "@/lib/db/types";
@@ -71,6 +78,9 @@ function PayInner() {
   const verifyingRef = useRef(false);
   // m-2: retry counter for a failed plan load (see effect below).
   const [loadAttempt, setLoadAttempt] = useState(0);
+  // Category pricing quote (migration_055): largest-car price plus
+  // any rollover top-up. The server recomputes at initiate.
+  const [quote, setQuote] = useState<PlanQuote | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -96,6 +106,7 @@ function PayInner() {
         return;
       }
       setPlan(foundPlan);
+      setQuote(await getPlanQuote(foundPlan).catch(() => null));
       try {
         const prof = await getProfile();
         if (!prof) {
@@ -128,14 +139,20 @@ function PayInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadAttempt]);
 
-  const finalAmount = plan ? Math.max(0, plan.amount - (promo?.discountNaira ?? 0)) : 0;
+  const finalAmount = plan
+    ? Math.max(0, (quote?.total ?? plan.amount) - (promo?.discountNaira ?? 0))
+    : 0;
 
   const applyPromo = async () => {
     if (!plan || !promoInput.trim() || promoChecking) return;
     setPromoChecking(true);
     setPromoError(null);
     try {
-      const v = await validatePromo(promoInput.trim(), plan.id);
+      const v = await validatePromo(
+        promoInput.trim(),
+        plan.id,
+        quote?.price
+      );
       if (!v) {
         setPromo(null);
         setPromoError("That code isn't valid for this plan.");
@@ -367,8 +384,28 @@ function PayInner() {
         <div className="mt-6 rounded-2xl bg-[#20a957]/10 p-5">
           <div className="flex justify-between text-sm">
             <span className="text-gray-400">{plan.name} Plan (30-day credits)</span>
-            <span className="font-bold">{plan.price}</span>
+            <span className="font-bold">
+              ₦{(quote?.price ?? plan.amount).toLocaleString("en-NG")}
+            </span>
           </div>
+          {quote?.active && (
+            <p className="mt-2 text-xs text-gray-400">
+              Priced for your largest registered car category (
+              {VEHICLE_CLASS_LABEL[quote.category]}). One credit washes
+              any of your registered cars.
+            </p>
+          )}
+          {quote && quote.rolloverTopup > 0 && (
+            <div className="mt-2 flex justify-between text-sm">
+              <span className="text-gray-400">
+                Category top-up for {quote.rolledCredits} rolled-over
+                wash{quote.rolledCredits === 1 ? "" : "es"}
+              </span>
+              <span className="font-bold">
+                ₦{quote.rolloverTopup.toLocaleString("en-NG")}
+              </span>
+            </div>
+          )}
           {promo && promo.kind !== "bonus_washes" && (
             <div className="mt-2 flex justify-between text-sm">
               <span className="text-gray-400">Promo ({promo.label})</span>

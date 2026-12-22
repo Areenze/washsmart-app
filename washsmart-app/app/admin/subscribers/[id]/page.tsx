@@ -15,6 +15,10 @@ import {
   ngn,
   type AdminSubscriberDetail,
 } from "@/lib/db/admin";
+import {
+  isVehicleClass,
+  VEHICLE_CLASS_LABEL,
+} from "@/lib/vehicle-class";
 
 const tone = (s: string) =>
   s === "active" ? "green" : s === "expired" ? "amber" : "gray";
@@ -124,6 +128,12 @@ export default function AdminSubscriberDetailPage() {
                   <span className="min-w-0">
                     <span className="font-bold">{v.label}</span>
                     <span className="text-gray-400"> · {v.plate ?? "—"}{v.color ? ` · ${v.color}` : ""}</span>
+                    {isVehicleClass(v.bodyClass) && (
+                      <span className="block text-xs text-gray-500">
+                        {VEHICLE_CLASS_LABEL[v.bodyClass]}
+                        {v.pendingActivation ? " · pending activation" : ""}
+                      </span>
+                    )}
                   </span>
                   <button
                     type="button"
@@ -169,6 +179,9 @@ export default function AdminSubscriberDetailPage() {
                   </div>
                   <p className="mt-1 text-xs text-gray-400">
                     {s.washesRemaining}/{s.washesTotal} left · renews {fmtDate(s.renewsAt)}
+                    {isVehicleClass(s.pricedCategory)
+                      ? ` · priced ${VEHICLE_CLASS_LABEL[s.pricedCategory]}`
+                      : ""}
                   </p>
                   {s.status === "active" && (
                     <button

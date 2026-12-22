@@ -37,11 +37,11 @@ const SECTIONS: [string, string][] = [
   ],
   [
     "Referrals",
-    "If you refer a friend and they buy their first plan, you receive bonus wash credits valid for 30 days — one credit on Basic and Standard, two on Premium and Premium Plus. The bonus is per referred friend; abuse of the referral program may lead to account suspension.",
+    "If you refer a friend and they buy their first plan, you receive bonus wash credits valid for 30 days — one credit on Basic and Standard, two on Premium and Premium Plus. Bonus washes can only be redeemed for vehicles up to the category your plan was priced at. The bonus is per referred friend; abuse of the referral program may lead to account suspension.",
   ],
   [
     "Gifting washes",
-    "Premium and Premium Plus subscribers may gift one wash per 30-day cycle from their own balance to another WashSMART account. The gifted wash is valid for 30 days from the gift date and cannot be returned, transferred again, or exchanged for cash.",
+    "Premium and Premium Plus subscribers may gift one wash per 30-day cycle from their own balance to another WashSMART account. The gifted wash can only be redeemed for a vehicle up to the category the giver's plan was priced at. The gifted wash is valid for 30 days from the gift date and cannot be returned, transferred again, or exchanged for cash.",
   ],
   [
     "Extras sessions",
@@ -54,6 +54,10 @@ const SECTIONS: [string, string][] = [
   [
     "Fair use",
     "Subscriptions cover the vehicles registered on your account, up to your plan's limit (Basic 1 car, Standard 2 cars, Premium 3 cars, Premium Plus 4 cars). Sharing QR codes, reselling credits, or any attempt to manipulate redemptions may lead to suspension.",
+  ],
+  [
+    "Vehicle categories & pricing",
+    "Every registered vehicle belongs to one of four categories — Compact, Saloon, SUV / Crossover, or Large — based on its make and model. Your plan price is set by the largest category among the vehicles registered on your account when you buy or renew; one wash credit then washes any of your registered vehicles, and nothing extra is charged at the wash bay. Per-wash prices differ by category and are shown before you pay. If you add a vehicle in a larger category part-way through a cycle, that vehicle cannot be washed until you either pay a one-off top-up in the app (the per-wash price difference multiplied by your remaining credits), which activates it immediately, or renew your plan, which activates it at the repriced plan price. Adding a vehicle in the same or a smaller category is free and immediate. Removing your largest vehicle does not refund any part of the current cycle; your next renewal is priced on the largest category then registered. If unused credits roll over into a renewal priced at a larger category, a top-up for the rolled-over credits (the per-wash difference multiplied by the rolled credits) is added to the renewal amount. Bonus, referral and gifted washes can only be redeemed for vehicles up to the category your plan was priced at. Please register each vehicle in its correct category — if a vehicle's category is corrected to a larger one, the top-up rules above apply, and WashSMART may suspend accounts that deliberately register vehicles in a smaller category than they belong to.",
   ],
   [
     "Your vehicles",
@@ -88,7 +92,7 @@ const PARTNER_SECTIONS: [string, string][] = [
   ],
   [
     "Your rate",
-    "Your per-wash rate and commission are the ones confirmed in writing when your business is approved, and they are shown on your partner record. WashSMART may review rates with reasonable written notice; a reviewed rate applies only to washes redeemed after the notice takes effect, never backwards.",
+    "Your per-wash rate and commission are the ones confirmed in writing when your business is approved, and they are shown on your partner record. The rate may vary by the category of vehicle washed (Compact, Saloon, SUV / Crossover, or Large); the category of the car being washed is shown on the verification screen before you approve the wash, and your settlement statement breaks earnings down by category. Nothing is charged to the subscriber at the bay, and attendants never reprice a wash. WashSMART may review rates with reasonable written notice; a reviewed rate applies only to washes redeemed after the notice takes effect, never backwards.",
   ],
   [
     "No double charging",

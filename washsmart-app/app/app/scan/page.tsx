@@ -14,6 +14,7 @@ import QRCode from "@/components/qrcode";
 import {
   TOKEN_TTL_MS,
   getPartnerPublic,
+  getVehicles,
   getWashCredentials,
   getWashSummary,
 } from "@/lib/db/store";
@@ -46,6 +47,10 @@ function ScanInner() {
   const [issuedAt, setIssuedAt] = useState(0);
   const [now, setNow] = useState(Date.now());
   const [loading, setLoading] = useState(true);
+  // Category pricing (migration_055): cars pending activation can't
+  // be washed yet; if ALL cars are pending no QR is issued.
+  const [pendingLabels, setPendingLabels] = useState<string[]>([]);
+  const [allPending, setAllPending] = useState(false);
 
   const mint = useCallback(async () => {
     const creds = await getWashCredentials();
@@ -55,6 +60,13 @@ function ScanInner() {
     const summary = await getWashSummary();
     setSubscription(summary.primary);
     setTotalRemaining(summary.totalRemaining);
+    const vs = await getVehicles().catch(() => []);
+    setPendingLabels(
+      vs.filter((v) => v.pendingActivation).map((v) => v.label)
+    );
+    setAllPending(
+      vs.length > 0 && vs.every((v) => v.pendingActivation)
+    );
     setLoading(false);
   }, []);
 
@@ -117,6 +129,24 @@ function ScanInner() {
             <div className="mx-auto h-12 w-12 animate-spin rounded-full border-4 border-white/20 border-t-white" />
             <p className="mt-5 font-bold">Preparing your wash QR…</p>
           </>
+        ) : allPending && !outOfWashes ? (
+          <>
+            <h1 className="text-2xl font-bold sm:text-3xl">
+              Car pending activation
+            </h1>
+            <p className="mt-3 text-white/70">
+              Your registered car is a larger category than your
+              current plan covers, so it can&apos;t be washed yet.
+              Activate it with a one-off top-up in your profile, or it
+              activates free when you renew.
+            </p>
+            <Link
+              href="/app/profile"
+              className="mt-8 block w-full rounded-full bg-[#2ed06a] py-3 transition-all duration-200 hover:bg-[#25b856] font-bold text-white"
+            >
+              Activate in Profile
+            </Link>
+          </>
         ) : outOfWashes ? (
           <>
             <h1 className="text-2xl font-bold sm:text-3xl">No washes left</h1>
@@ -164,6 +194,15 @@ function ScanInner() {
               {totalRemaining} {totalRemaining === 1 ? "wash" : "washes"}{" "}
               remaining
             </p>
+            {pendingLabels.length > 0 && (
+              <p className="mx-auto mt-3 max-w-xs rounded-2xl bg-[#111a14]/10 px-4 py-3 text-xs text-white/80">
+                Note: {pendingLabels.join(", ")}{" "}
+                {pendingLabels.length === 1 ? "is" : "are"} pending
+                activation (larger category than your plan) and
+                can&apos;t be washed yet — activate in your profile or
+                at renewal.
+              </p>
+            )}
 
             {code && (
               <div className="mx-auto mt-5 max-w-xs rounded-2xl bg-[#111a14]/10 px-4 py-3">

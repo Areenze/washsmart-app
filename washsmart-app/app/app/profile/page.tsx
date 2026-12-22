@@ -19,16 +19,21 @@ import {
   getProfile,
   getVehicles,
   getVehicleSwapStatus,
+  isCategoryPricingActive,
   saveProfile,
   saveVehicles,
   type VehicleSwapStatus,
 } from "@/lib/db/store";
+import { categoryTopup } from "@/lib/category-pricing";
+import { payViaIntent } from "@/lib/paystack-client";
 import { getSupabase } from "@/lib/db/supabase";
 import { normalizePhone, isValidPhone, PHONE_ERROR } from "@/lib/phone";
 import type { Profile, Subscription, Vehicle } from "@/lib/db/types";
 import {
   classifyVehicleLabel,
+  VEHICLE_CLASSES,
   VEHICLE_CLASS_LABEL,
+  VEHICLE_CLASS_SHORT,
   type VehicleClass,
 } from "@/lib/vehicle-class";
 
@@ -52,6 +57,12 @@ export default function ProfilePage() {
   // m-3: a failed load must not masquerade as blank defaults / no vehicles.
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  // Category pricing (migration_055).
+  const [categoryActive, setCategoryActive] = useState(false);
+  const [topupBusy, setTopupBusy] = useState<string | null>(null);
+  const classOptions: VehicleClass[] = categoryActive
+    ? [...VEHICLE_CLASSES]
+    : ["saloon", "suv"];
 
   useEffect(() => {
     (async () => {
@@ -65,6 +76,7 @@ export default function ProfilePage() {
       } catch {
         setLoadError(true);
       }
+      setCategoryActive(await isCategoryPricingActive().catch(() => false));
       setCarLimit(await getMyCarLimit().catch(() => 4));
       setSwapStatus(await getVehicleSwapStatus().catch(() => null));
       // Error-aware admin check: a failed check keeps the previous value so
@@ -148,7 +160,7 @@ export default function ProfilePage() {
     setVehicleError(null);
     try {
       await saveVehicles(next);
-      setVehicles(next);
+      setVehicles(await getVehicles().catch(() => next));
       setNewVehicle({ label: "", plate: "", color: "" });
       setNewVehicleClass(null);
     } catch (e) {
@@ -163,7 +175,7 @@ export default function ProfilePage() {
     setVehicleError(null);
     try {
       await saveVehicles(next);
-      setVehicles(next);
+      setVehicles(await getVehicles().catch(() => next));
     } catch (e) {
       setVehicleError(
         e instanceof Error ? e.message : "Could not update that vehicle."
@@ -176,11 +188,34 @@ export default function ProfilePage() {
     setVehicleError(null);
     try {
       await saveVehicles(next);
-      setVehicles(next);
+      setVehicles(await getVehicles().catch(() => next));
     } catch (e) {
       setVehicleError(
         e instanceof Error ? e.message : "Could not remove that vehicle."
       );
+    }
+  };
+
+  // Mid-cycle category top-up: pay the per-wash difference × credits
+  // remaining and the pending car washes immediately. Waiting for
+  // renewal activates it free at the repriced plan instead.
+  const activateVehicle = async (v: Vehicle) => {
+    setVehicleError(null);
+    setTopupBusy(v.id);
+    try {
+      await payViaIntent(
+        { purpose: "category_topup", vehicleId: v.id },
+        profile.email,
+        profile.name
+      );
+      setVehicles(await getVehicles());
+      setSubscription(await getMySubscription());
+    } catch (e) {
+      setVehicleError(
+        e instanceof Error ? e.message : "Could not activate that vehicle."
+      );
+    } finally {
+      setTopupBusy(null);
     }
   };
 
@@ -361,8 +396,8 @@ export default function ProfilePage() {
                     <p className="text-xs text-gray-400">
                       {[v.plate, v.color].filter(Boolean).join(" · ") || "—"}
                     </p>
-                    <div className="mt-1.5 flex gap-1.5">
-                      {(["saloon", "suv"] as VehicleClass[]).map((c) => (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {classOptions.map((c) => (
                         <button
                           key={c}
                           type="button"
@@ -373,10 +408,47 @@ export default function ProfilePage() {
                               : "bg-white/10 text-gray-400"
                           }`}
                         >
-                          {c === "saloon" ? "Saloon" : "SUV"}
+                          {categoryActive
+                            ? VEHICLE_CLASS_SHORT[c]
+                            : c === "saloon"
+                              ? "Saloon"
+                              : "SUV"}
                         </button>
                       ))}
                     </div>
+                    {categoryActive && v.pendingActivation && (
+                      <div className="mt-2">
+                        <span className="inline-block rounded-full bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-200">
+                          Pending activation
+                        </span>
+                        <p className="mt-1.5 text-xs text-gray-400">
+                          This {VEHICLE_CLASS_LABEL[v.bodyClass]} is a
+                          larger category than your current plan
+                          {subscription?.pricedCategory
+                            ? ` (${VEHICLE_CLASS_LABEL[subscription.pricedCategory]})`
+                            : ""}
+                          , so it can&apos;t be washed yet. Activate now
+                          with a one-off top-up, or it activates free
+                          when you renew.
+                        </p>
+                        <button
+                          type="button"
+                          disabled={topupBusy === v.id}
+                          onClick={() => activateVehicle(v)}
+                          className="mt-2 rounded-full bg-[#20a957] px-4 py-2 text-xs font-bold text-white transition-all duration-200 hover:bg-[#1a8a47] disabled:opacity-40"
+                        >
+                          {topupBusy === v.id
+                            ? "Opening payment…"
+                            : subscription?.pricedCategory
+                              ? `Activate now — top-up ₦${categoryTopup(
+                                  subscription.pricedCategory,
+                                  v.bodyClass,
+                                  subscription.washesRemaining
+                                ).toLocaleString("en-NG")}`
+                              : "Activate now"}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
                 <button
@@ -415,7 +487,7 @@ export default function ProfilePage() {
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-gray-400">Category:</span>
-          {(["saloon", "suv"] as VehicleClass[]).map((c) => {
+          {classOptions.map((c) => {
             const active =
               (newVehicleClass ?? classifyVehicleLabel(newVehicle.label)) ===
               c;
@@ -430,12 +502,17 @@ export default function ProfilePage() {
                     : "bg-white/10 text-gray-400"
                 }`}
               >
-                {VEHICLE_CLASS_LABEL[c]}
+                {categoryActive
+                  ? VEHICLE_CLASS_SHORT[c]
+                  : VEHICLE_CLASS_LABEL[c]}
               </button>
             );
           })}
           <span className="text-xs text-gray-500">
             Auto-detected from the car — tap to correct it.
+            {categoryActive
+              ? " Your plan is priced by your largest car category; adding a larger car mid-cycle needs a top-up or waits for renewal."
+              : ""}
           </span>
         </div>
         <button
@@ -461,6 +538,14 @@ export default function ProfilePage() {
                 {subscription.planName} · {subscription.price}/30 days
               </span>
             </div>
+            {categoryActive && subscription.pricedCategory && (
+              <div className="flex justify-between">
+                <span className="text-gray-400">Priced category</span>
+                <span className="font-bold">
+                  {VEHICLE_CLASS_LABEL[subscription.pricedCategory]}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between">
               <span className="text-gray-400">Washes remaining</span>
               <span className="font-bold">

@@ -12,12 +12,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   getProfile,
   getVehicles,
+  isCategoryPricingActive,
   saveVehicles,
   setProfileArea,
 } from "@/lib/db/store";
 import type { Vehicle } from "@/lib/db/types";
 import {
   classifyVehicleLabel,
+  VEHICLE_CLASSES,
   VEHICLE_CLASS_LABEL,
   type VehicleClass,
 } from "@/lib/vehicle-class";
@@ -69,6 +71,15 @@ function OnboardingInner() {
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Category pricing (migration_055): 4 categories once live, the
+  // legacy Saloon/SUV pair before that.
+  const [categoryActive, setCategoryActive] = useState(false);
+  useEffect(() => {
+    isCategoryPricingActive().then(setCategoryActive).catch(() => {});
+  }, []);
+  const classOptions: VehicleClass[] = categoryActive
+    ? [...VEHICLE_CLASSES]
+    : ["saloon", "suv"];
 
   useEffect(() => {
     (async () => {
@@ -244,8 +255,14 @@ function OnboardingInner() {
                 <label className="mb-1 block text-sm font-semibold">
                   Category
                 </label>
-                <div className="flex gap-2">
-                  {(["saloon", "suv"] as VehicleClass[]).map((c) => {
+                <div
+                  className={
+                    categoryActive
+                      ? "grid grid-cols-2 gap-2"
+                      : "flex gap-2"
+                  }
+                >
+                  {classOptions.map((c) => {
                     const active =
                       (d.bodyClass ?? classifyVehicleLabel(d.label)) === c;
                     return (
@@ -253,7 +270,7 @@ function OnboardingInner() {
                         key={c}
                         type="button"
                         onClick={() => setDraft(i, { bodyClass: c })}
-                        className={`flex-1 rounded-full py-2 text-sm font-bold ${
+                        className={`flex-1 rounded-full px-2 py-2 text-xs font-bold sm:text-sm ${
                           active
                             ? "bg-[#20a957] text-white"
                             : "bg-white/10 text-gray-400"
@@ -267,6 +284,9 @@ function OnboardingInner() {
                 <p className="mt-1 text-xs text-gray-500">
                   Auto-detected from the make &amp; model — tap to correct
                   it.
+                  {categoryActive
+                    ? " Your plan is priced by your largest car category."
+                    : ""}
                 </p>
               </div>
             </div>

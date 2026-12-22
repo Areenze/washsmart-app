@@ -9,8 +9,16 @@ import Link from "next/link";
 import { useEffect, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { Brand, IconChip, Logo, Reveal } from "@/components/ui";
-import { getPlans } from "@/lib/db/store";
-import { PROMO_NOTE, standardAmount } from "@/lib/promo";
+import { getPlans, isCategoryPricingActive } from "@/lib/db/store";
+import { PROMO_NOTE, PROMO_NOTE_CATEGORY, standardAmount } from "@/lib/promo";
+import {
+  CATEGORY_PER_WASH,
+  planPriceForCategory,
+} from "@/lib/category-pricing";
+import {
+  VEHICLE_CLASSES,
+  VEHICLE_CLASS_LABEL,
+} from "@/lib/vehicle-class";
 import type { Plan } from "@/lib/db/types";
 
 const SLIDES = ["/images/hero-lagos.jpg", "/images/hero-1.jpg", "/images/hero-2.jpg", "/images/hero-yuec.jpg"];
@@ -142,6 +150,7 @@ export default function EntryPage() {
   const [washQuery, setWashQuery] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [plans, setPlans] = useState<Plan[] | null>(null);
+  const [categoryActive, setCategoryActive] = useState(false);
   const router = useRouter();
 
   const findWash = (e: React.FormEvent) => {
@@ -161,6 +170,9 @@ export default function EntryPage() {
     getPlans()
       .then(setPlans)
       .catch(() => setPlans([]));
+    isCategoryPricingActive()
+      .then(setCategoryActive)
+      .catch(() => {});
   }, []);
 
   return (
@@ -292,7 +304,7 @@ export default function EntryPage() {
                 href="#plans"
                 className="inline-block rounded-full bg-[#20a957] px-8 py-4 text-lg font-semibold tracking-wide text-white shadow-lg shadow-[#20a957]/25 transition-all duration-200 hover:bg-[#1a8a47] hover:shadow-xl hover:shadow-[#20a957]/30 active:scale-[0.98]"
               >
-                See Plans — From ₦10,000 &rarr;
+                See Plans — From {categoryActive ? "₦8,000" : "₦10,000"} &rarr;
               </Link>
               <Link
                 href="/app/signup"
@@ -575,6 +587,9 @@ export default function EntryPage() {
               any approved WashSMART partner — and each plan covers a set
               number of your cars: 1 on Basic, 2 on Standard, 3 on Premium,
               4 on Premium Plus.
+              {categoryActive
+                ? " Your price depends on your largest car category — one credit washes any of your registered cars."
+                : ""}
             </p>
           </Reveal>
           <div className="mx-auto mt-10 grid max-w-6xl gap-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -596,12 +611,28 @@ export default function EntryPage() {
                     {p.name}
                   </p>
                   <p className="mt-2 text-4xl font-bold">
-                    ₦{p.amount.toLocaleString("en-NG")}{" "}
+                    {categoryActive && (
+                      <span className="align-middle text-lg font-semibold text-gray-400">
+                        from{" "}
+                      </span>
+                    )}
+                    ₦{(categoryActive
+                      ? planPriceForCategory(p, "compact")
+                      : p.amount
+                    ).toLocaleString("en-NG")}{" "}
                     <span className="align-middle text-lg font-semibold text-gray-500 line-through">
-                      ₦{standardAmount(p.amount, p.washes).toLocaleString("en-NG")}
+                      ₦{standardAmount(
+                        categoryActive
+                          ? planPriceForCategory(p, "compact")
+                          : p.amount,
+                        p.washes
+                      ).toLocaleString("en-NG")}
                     </span>
                   </p>
-                  <p className="mt-1 text-sm text-gray-400">per 30 days</p>
+                  <p className="mt-1 text-sm text-gray-400">
+                    per 30 days
+                    {categoryActive ? " · Compact category" : ""}
+                  </p>
                   <p className="mt-2">
                     <span className="inline-block rounded-full bg-[#20a957]/15 px-3 py-1 text-xs font-bold text-[#48d87c]">
                       🎉 PROMO PRICE — SAVE ₦{(standardAmount(p.amount, p.washes) - p.amount).toLocaleString("en-NG")}
@@ -641,8 +672,29 @@ export default function EntryPage() {
               </Reveal>
             ))}
           </div>
+          {categoryActive && (
+            <div className="mx-auto mt-8 grid max-w-3xl grid-cols-2 gap-3 sm:grid-cols-4">
+              {VEHICLE_CLASSES.map((c) => (
+                <div
+                  key={c}
+                  className="rounded-2xl border border-white/5 bg-[#111a14] px-4 py-3 text-center"
+                >
+                  <p className="text-xs font-bold uppercase tracking-wide text-gray-400">
+                    {VEHICLE_CLASS_LABEL[c]}
+                  </p>
+                  <p className="mt-1 font-bold text-[#48d87c]">
+                    ₦{CATEGORY_PER_WASH[c].toLocaleString("en-NG")}
+                    <span className="text-xs font-semibold text-gray-400">
+                      {" "}
+                      / wash
+                    </span>
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
           <p className="mx-auto mt-8 max-w-2xl text-center text-sm font-semibold text-[#48d87c]">
-            {PROMO_NOTE}
+            {categoryActive ? PROMO_NOTE_CATEGORY : PROMO_NOTE}
           </p>
           <p className="mt-6 text-center text-xs text-gray-500">
             Credits valid 30 days from purchase. Renew before they expire

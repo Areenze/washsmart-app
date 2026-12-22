@@ -5,10 +5,12 @@
 import { getSupabase } from "./supabase";
 import { notifySoon } from "./notifications";
 import {
+  categoryBreakdown,
   fetchAllRows,
   settlementWindowFor,
   type SettlementWindow,
 } from "./store";
+import type { CategoryBreakdownRow } from "./types";
 import { effectivePackStatus, isLivePack } from "./types";
 
 export const ngn = (n: number) => `₦${Math.round(n).toLocaleString("en-NG")}`;
@@ -240,6 +242,8 @@ export interface AdminSubscriberRow {
   totalWashes: number;
   totalPaid: number;
   vehicleCount: number;
+  /** Priced category of the current pack (migration_055). */
+  pricedCategory: string | null;
 }
 
 export async function adminListSubscribers(
@@ -265,10 +269,7 @@ export async function adminListSubscribers(
   if (ids.length === 0) return [];
 
   const [subs, wash, pays, vehs] = await Promise.all([
-    db
-      .from("subscriptions")
-      .select("owner_id,plan_name,status,washes_remaining,washes_total,renews_at")
-      .in("owner_id", ids),
+    db.from("subscriptions").select("*").in("owner_id", ids),
     db.from("wash_transactions").select("subscriber_id").in("subscriber_id", ids),
     db.from("payments").select("owner_id,amount").in("owner_id", ids),
     db.from("vehicles").select("owner_id").in("owner_id", ids),
@@ -319,6 +320,7 @@ export async function adminListSubscribers(
         0
       ),
       vehicleCount: (vehMap.get(p.id) ?? []).length,
+      pricedCategory: cur?.priced_category ?? null,
     };
   });
 }
@@ -333,7 +335,14 @@ export interface AdminSubscriberDetail {
     createdAt: string;
     isAdmin: boolean;
   };
-  vehicles: { id: string; label: string; plate: string | null; color: string | null }[];
+  vehicles: {
+    id: string;
+    label: string;
+    plate: string | null;
+    color: string | null;
+    bodyClass: string | null;
+    pendingActivation: boolean;
+  }[];
   subscriptions: {
     id: string;
     planName: string;
@@ -343,6 +352,7 @@ export interface AdminSubscriberDetail {
     washesRemaining: number;
     startedAt: string;
     renewsAt: string;
+    pricedCategory: string | null;
   }[];
   washes: {
     id: string;
@@ -376,10 +386,10 @@ export async function adminSubscriberDetail(
   if (!p) return null;
 
   const [vehs, subs, wash, pays, revs] = await Promise.all([
-    db.from("vehicles").select("id,label,plate,color").eq("owner_id", id),
+    db.from("vehicles").select("*").eq("owner_id", id),
     db
       .from("subscriptions")
-      .select("id,plan_name,amount,status,washes_total,washes_remaining,started_at,renews_at")
+      .select("*")
       .eq("owner_id", id)
       .order("created_at", { ascending: false }),
     db
@@ -415,6 +425,8 @@ export async function adminSubscriberDetail(
       label: v.label,
       plate: v.plate,
       color: v.color,
+      bodyClass: v.body_class ?? null,
+      pendingActivation: !!v.pending_activation,
     })),
     subscriptions: (subs.data ?? []).map((s: any) => ({
       id: s.id,
@@ -425,6 +437,7 @@ export async function adminSubscriberDetail(
       washesRemaining: s.washes_remaining,
       startedAt: s.started_at,
       renewsAt: s.renews_at,
+      pricedCategory: s.priced_category ?? null,
     })),
     washes: (wash.data ?? []).map((w: any) => ({
       id: w.id,
@@ -851,6 +864,8 @@ export interface PendingAccrual {
   windowEnd: string; // ISO, exclusive
   payDate: string; // ISO — 20th (1–15 window) or 5th next month (16–end)
   windowLabel: string; // e.g. "December 2026 (1–15)"
+  /** Washes + gross by vehicle category (migration_055). */
+  byCategory?: CategoryBreakdownRow[];
 }
 
 /** Partners with wash earnings accrued but not yet in any settlement,
@@ -861,13 +876,15 @@ export async function adminPendingAccruals(): Promise<PendingAccrual[]> {
   const data = await fetchAllRows<any>((from, to) =>
     db
       .from("ledger_entries")
-      .select("partner_id,amount,created_at,partner:partners(name)")
+      .select("partner_id,amount,created_at,ref,label,partner:partners(name)")
       .eq("kind", "wash_earning")
       .eq("status", "pending_settlement")
       .order("created_at", { ascending: true })
       .range(from, to)
   );
   const m = new Map<string, PendingAccrual>();
+  const refsByKey = new Map<string, string[]>();
+  const extrasByKey = new Map<string, { count: number; gross: number }>();
   for (const l of data) {
     const w: SettlementWindow = settlementWindowFor(new Date(l.created_at));
     const key = `${l.partner_id}|${w.start.toISOString()}`;
@@ -883,12 +900,61 @@ export async function adminPendingAccruals(): Promise<PendingAccrual[]> {
       payDate: w.payDate.toISOString(),
       windowLabel: w.label,
     };
-    a.washes += 1;
+    if (String(l.label ?? "").startsWith("Extras session")) {
+      const ex = extrasByKey.get(key) ?? { count: 0, gross: 0 };
+      ex.count += 1;
+      ex.gross += l.amount ?? 0;
+      extrasByKey.set(key, ex);
+    } else {
+      a.washes += 1;
+    }
     a.gross += l.amount ?? 0;
     m.set(key, a);
+    if (l.ref) {
+      const refs = refsByKey.get(key) ?? [];
+      refs.push(l.ref);
+      refsByKey.set(key, refs);
+    }
+  }
+  // Category breakdown per accrual (display-only, fail-soft).
+  try {
+    const allRefs = [...refsByKey.values()].flat();
+    if (allRefs.length > 0) {
+      const { data: washes } = await db
+        .from("wash_transactions")
+        .select("id,vehicle_class,payout")
+        .in("id", allRefs);
+      const byId = new Map(
+        ((washes ?? []) as any[]).map((w) => [w.id, w])
+      );
+      for (const [key, refs] of refsByKey) {
+        const a = m.get(key);
+        if (!a) continue;
+        a.byCategory = categoryBreakdown(
+          refs
+            .map((r) => byId.get(r))
+            .filter(Boolean)
+            .map((w: any) => ({
+              vehicleClass: w.vehicle_class,
+              payout: w.payout,
+            }))
+        );
+      }
+    }
+  } catch {
+    /* breakdown never blocks settlement generation */
+  }
+  for (const [key, ex] of extrasByKey) {
+    const a = m.get(key);
+    if (a) {
+      a.byCategory = [
+        ...(a.byCategory ?? []),
+        { category: "Extras session", washes: ex.count, gross: ex.gross },
+      ];
+    }
   }
   return [...m.values()].map((a) => {
-    const fee = Math.round(a.gross * 0.1); // 10% WashSMART fee (configurable in Settings, phase 2)
+    const fee = 0; // no WashSMART fee: rates net to partner (Mm, 2026-12-22)
     return { ...a, fee, payable: a.gross - fee };
   });
 }

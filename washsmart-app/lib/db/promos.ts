@@ -2,6 +2,7 @@
 
 import { getSupabase } from "./supabase";
 import { logAdminAction } from "./admin";
+import { promoDiscountFor } from "../category-pricing";
 
 export interface PromoCode {
   id: string;
@@ -43,10 +44,14 @@ function mapPromo(r: any): PromoCode {
   };
 }
 
-/** Validate a code for the signed-in subscriber + plan. Null when unusable. */
+/** Validate a code for the signed-in subscriber + plan. Null when unusable.
+ *  `categoryPrice` (migration_055) recomputes the discount against
+ *  the buyer's category price — the RPC computes against the saloon
+ *  anchor in plans.amount. */
 export async function validatePromo(
   code: string,
-  planId: string
+  planId: string,
+  categoryPrice?: number
 ): Promise<ValidatedPromo | null> {
   const { data, error } = await getSupabase().rpc("validate_promo_code", {
     p_code: code,
@@ -55,11 +60,15 @@ export async function validatePromo(
   if (error) throw error;
   const row = (data as any[])?.[0];
   if (!row) return null;
+  const discountNaira =
+    categoryPrice !== undefined
+      ? promoDiscountFor(row.kind, Number(row.value), categoryPrice)
+      : Number(row.discount_naira ?? 0);
   return {
     promoId: row.promo_id,
     kind: row.kind,
     value: Number(row.value),
-    discountNaira: Number(row.discount_naira ?? 0),
+    discountNaira,
     label: row.label,
   };
 }

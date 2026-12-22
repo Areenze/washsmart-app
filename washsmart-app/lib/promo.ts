@@ -14,3 +14,10 @@ export function standardAmount(amount: number, washes: number): number {
 
 export const PROMO_NOTE =
   "🎉 Launch promo — plans start at ₦2,500 per wash instead of the standard ₦3,000, with ₦500 off every wash. Offer valid for the promo period: the first 100 subscribers, with the promo price locked for your first 3 cycles.";
+
+/* Category pricing (migration_055, Mm 2026-12-22): promo per-wash by
+ * vehicle category — Compact ₦2,000 · Saloon ₦2,500 · SUV/Crossover
+ * ₦3,000 · Large ₦3,500 — each ₦500/wash under its standard price.
+ * Shown instead of PROMO_NOTE once category pricing is live. */
+export const PROMO_NOTE_CATEGORY =
+  "🎉 Launch promo — per wash: Compact ₦2,000 · Saloon ₦2,500 · SUV / Crossover ₦3,000 · Large ₦3,500, each ₦500 under the standard price. Offer valid for the promo period: the first 100 subscribers, with the promo price locked for your first 3 cycles.";

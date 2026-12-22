@@ -1,43 +1,120 @@
-/* Vehicle body class — drives the partner settlement rate
- * (migration_047): 'saloon' ₦1,700/wash, 'suv' ₦2,000/wash.
+/* Vehicle category — drives BOTH sides of category pricing
+ * (Mm approved 2026-12-22, migration_055):
+ *
+ *   category  subscriber/wash (promo)   partner settlement/wash
+ *   compact   ₦2,000                    ₦1,500
+ *   saloon    ₦2,500                    ₦2,000
+ *   suv       ₦3,000                    ₦2,500
+ *   large     ₦3,500                    ₦3,000
+ *
  * Auto-classified from the registered make/model label; the
  * subscriber can correct it on their profile. The SQL backfill in
- * migration_047 uses the same model list. */
+ * migration_055 uses the same model lists — keep them in sync.
+ * Before migration_055 the DB check constraint only allows
+ * 'saloon' | 'suv'; writes of the new values are clamped by
+ * saveVehicles (lib/db/store.ts) until the migration runs. */
 
-export type VehicleClass = "saloon" | "suv";
+export type VehicleClass = "compact" | "saloon" | "suv" | "large";
+
+export const VEHICLE_CLASSES: VehicleClass[] = [
+  "compact",
+  "saloon",
+  "suv",
+  "large",
+];
 
 export const VEHICLE_CLASS_LABEL: Record<VehicleClass, string> = {
+  compact: "Compact",
   saloon: "Saloon",
-  suv: "SUV / Crossover / Pickup",
+  suv: "SUV / Crossover",
+  large: "Large",
 };
 
-const SUV_PHRASES = [
+/** Short label for tight chips (320px screens). */
+export const VEHICLE_CLASS_SHORT: Record<VehicleClass, string> = {
+  compact: "Compact",
+  saloon: "Saloon",
+  suv: "SUV",
+  large: "Large",
+};
+
+export const VEHICLE_CLASS_RANK: Record<VehicleClass, number> = {
+  compact: 1,
+  saloon: 2,
+  suv: 3,
+  large: 4,
+};
+
+export function isVehicleClass(v: unknown): v is VehicleClass {
+  return (
+    v === "compact" || v === "saloon" || v === "suv" || v === "large"
+  );
+}
+
+/** Largest category in a list (null when empty). */
+export function largestVehicleClass(
+  classes: (VehicleClass | null | undefined)[]
+): VehicleClass | null {
+  let best: VehicleClass | null = null;
+  for (const c of classes) {
+    if (!c) continue;
+    if (!best || VEHICLE_CLASS_RANK[c] > VEHICLE_CLASS_RANK[best]) best = c;
+  }
+  return best;
+}
+
+/* Large: full-size SUVs, 7-seaters, pickups, vans. Checked FIRST so
+ * e.g. "Land Cruiser Prado" and "Range Rover" (full-size) land here,
+ * while Evoque/Velar tokens below keep those crossovers in 'suv'
+ * (the phrase check excludes labels carrying an SUV token). */
+const LARGE_PHRASES = [
   "land cruiser",
   "range rover",
-  "santa fe",
-  "x-trail",
+  "grand cherokee l",
   "pick up",
 ];
 
+const LARGE_TOKENS = new Set([
+  "prado", "sequoia", "tundra", "tacoma", "hilux", "ranger", "frontier",
+  "navara", "pickup", "pick-up", "truck", "highlander", "pilot",
+  "palisade", "telluride", "traverse", "explorer", "pathfinder",
+  "armada", "patrol", "tahoe", "suburban", "escalade", "yukon",
+  "navigator", "qx80", "fortuner", "4runner", "everest", "pajero",
+  "sienna", "odyssey", "carnival", "hiace", "minivan", "gx", "lx",
+  "gls", "x7", "q7", "discovery", "defender", "durango", "cx-9",
+  "landcruiser",
+]);
+
+const SUV_PHRASES = ["santa fe", "x-trail", "grand cherokee"];
+
 const SUV_TOKENS = new Set([
-  "rav4", "cr-v", "crv", "hr-v", "hrv", "pilot", "highlander",
-  "4runner", "fortuner", "prado", "sequoia", "tacoma", "tundra",
-  "hilux", "venza", "sienna", "discovery", "defender", "evoque",
-  "velar", "x1", "x3", "x5", "x6", "x7", "gla", "glb", "glc",
-  "gle", "gls", "q3", "q5", "q7", "tucson", "palisade", "sportage",
-  "sorento", "seltos", "creta", "telluride", "explorer", "escape",
-  "edge", "everest", "ranger", "pathfinder", "patrol", "xterra",
-  "murano", "rogue", "frontier", "navara", "forester", "outback",
-  "crosstrek", "cx-3", "cx-30", "cx-5", "cx-9", "cx-50", "pajero",
-  "outlander", "wrangler", "cherokee", "compass", "durango",
-  "traverse", "equinox", "tahoe", "escalade", "odyssey", "hiace",
-  "gx", "lx", "nx", "rx", "suv", "crossover", "pickup", "4x4",
-  "truck", "minivan",
+  "rav4", "cr-v", "crv", "hr-v", "hrv", "venza", "evoque", "velar",
+  "x1", "x3", "x5", "x6", "gla", "glb", "glc", "gle", "q3", "q5",
+  "tucson", "sportage", "sorento", "seltos", "creta", "escape",
+  "edge", "murano", "rogue", "xterra", "forester", "outback",
+  "crosstrek", "cx-3", "cx-30", "cx-5", "cx-50", "outlander",
+  "wrangler", "cherokee", "compass", "equinox", "nx", "rx",
+  "suv", "crossover", "4x4",
+]);
+
+const COMPACT_TOKENS = new Set([
+  "picanto", "morning", "i10", "i20", "i30", "yaris", "vitz", "fit",
+  "jazz", "rio", "micra", "alto", "spark", "accent", "atos", "eon",
+  "kwid", "celerio", "swift", "baleno", "polo", "golf", "fiesta",
+  "aygo", "twingo", "sandero", "logan", "demio", "mazda2", "note",
+  "march", "aveo", "sonic", "corsa", "clio", "208", "308",
 ]);
 
 export function classifyVehicleLabel(label: string): VehicleClass {
-  const s = ` ${label.toLowerCase()} `;
-  if (SUV_PHRASES.some((p) => s.includes(p))) return "suv";
+  const s = ` ${(label ?? "").toLowerCase()} `;
   const tokens = s.split(/[^a-z0-9-]+/).filter(Boolean);
-  return tokens.some((t) => SUV_TOKENS.has(t)) ? "suv" : "saloon";
+  const has = (set: Set<string>) => tokens.some((t) => set.has(t));
+
+  // "Range Rover Evoque/Velar" are crossovers, not full-size.
+  const suvToken = has(SUV_TOKENS);
+  if (has(LARGE_TOKENS)) return "large";
+  if (!suvToken && LARGE_PHRASES.some((p) => s.includes(p))) return "large";
+  if (has(COMPACT_TOKENS)) return "compact";
+  if (suvToken || SUV_PHRASES.some((p) => s.includes(p))) return "suv";
+  return "saloon";
 }

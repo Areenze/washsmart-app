@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Card } from "@/components/ui";
 import {
+  categoryBreakdownForRefs,
   currentPartnerSession,
   fmtDate,
   fmtNaira,
@@ -17,7 +18,15 @@ import {
   ledgerForSettlement,
   pendingLedger,
 } from "@/lib/db/store";
-import type { LedgerEntry, Partner } from "@/lib/db/types";
+import type {
+  CategoryBreakdownRow,
+  LedgerEntry,
+  Partner,
+} from "@/lib/db/types";
+import {
+  isVehicleClass,
+  VEHICLE_CLASS_LABEL,
+} from "@/lib/vehicle-class";
 
 function lineStyle(kind: LedgerEntry["kind"]): string {
   switch (kind) {
@@ -50,6 +59,7 @@ interface StatementData {
   refLine: string;
   lines: LedgerEntry[];
   note?: string;
+  byCategory?: CategoryBreakdownRow[];
 }
 
 export default function SettlementStatementPage() {
@@ -85,6 +95,7 @@ export default function SettlementStatementPage() {
           bankLine: `To be paid to ${partner.bankName} •••• ${partner.bankLast4}`,
           refLine: "Reference issued at payout",
           lines: await pendingLedger(partner.id),
+          byCategory: p.byCategory,
         });
         return;
       }
@@ -94,6 +105,7 @@ export default function SettlementStatementPage() {
         setData(null);
         return;
       }
+      const paidLines = await ledgerForSettlement(partner.id, s.id);
       setData({
         title: `Statement — ${s.period}`,
         subtitle: `Paid ${fmtDate(s.paidAt!)} · Reference ${s.id}`,
@@ -105,8 +117,13 @@ export default function SettlementStatementPage() {
         payable: s.payable,
         bankLine: `Paid to ${s.bankName} •••• ${s.bankLast4}`,
         refLine: `Reference: ${s.id}`,
-        lines: await ledgerForSettlement(partner.id, s.id),
+        lines: paidLines,
         note: s.note,
+        byCategory: await categoryBreakdownForRefs(
+          paidLines
+            .filter((l) => l.kind === "wash_earning")
+            .map((l) => l.ref)
+        ),
       });
     })();
     return () => {
@@ -173,12 +190,26 @@ export default function SettlementStatementPage() {
             <p className="text-white/70">Gross earnings</p>
             <p className="font-semibold">{fmtNaira(data.gross)}</p>
           </div>
-          <div className="flex justify-between py-2">
-            <p className="text-white/70">WashSMART fees</p>
-            <p className="font-semibold text-red-300">
-              {data.fee === 0 ? fmtNaira(0) : "−" + fmtNaira(data.fee)}
-            </p>
-          </div>
+          {(data.byCategory ?? []).map((row) => (
+            <div key={row.category} className="flex justify-between py-2">
+              <p className="text-white/70">
+                ·{" "}
+                {isVehicleClass(row.category)
+                  ? VEHICLE_CLASS_LABEL[row.category]
+                  : row.category}{" "}
+                — {row.washes} wash{row.washes === 1 ? "" : "es"}
+              </p>
+              <p className="font-semibold">{fmtNaira(row.gross)}</p>
+            </div>
+          ))}
+          {data.fee > 0 && (
+            <div className="flex justify-between py-2">
+              <p className="text-white/70">WashSMART fees</p>
+              <p className="font-semibold text-red-300">
+                {"−" + fmtNaira(data.fee)}
+              </p>
+            </div>
+          )}
           <div className="flex justify-between py-2">
             <p className="text-white/70">Adjustments</p>
             <p className="font-semibold">

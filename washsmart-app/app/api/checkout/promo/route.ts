@@ -11,6 +11,8 @@
 
 import { userClient } from "@/lib/api-auth";
 import { adminClient } from "@/lib/supabase-admin";
+import { buyerPricing } from "@/lib/category-server";
+import { promoDiscountFor } from "@/lib/category-pricing";
 
 export async function POST(request: Request) {
   let body: { planId?: string; promoCode?: string };
@@ -66,9 +68,33 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
-  if (Number(promo.discount_naira ?? 0) < Number(plan.amount)) {
+  // Category pricing (migration_055): the code must cover the full
+  // CATEGORY price for this buyer, and a rollover top-up is never
+  // covered by a promo — that renewal goes through Paystack, where
+  // only the top-up is charged.
+  const pricing = await buyerPricing(admin, userId, {
+    amount: Number(plan.amount),
+    washes: Number(plan.washes),
+  });
+  const discount = promoDiscountFor(
+    promo.kind,
+    Number(promo.value),
+    pricing.price
+  );
+  if (discount < pricing.price) {
     return Response.json(
       { ok: false, error: "That code doesn't cover the full price." },
+      { status: 402 }
+    );
+  }
+  if (pricing.rolloverTopup > 0) {
+    return Response.json(
+      {
+        ok: false,
+        error:
+          "Your rolled-over washes need a category top-up — pay it on the checkout screen and the code still applies.",
+        code: "TOPUP_DUE",
+      },
       { status: 402 }
     );
   }
@@ -95,13 +121,18 @@ export async function POST(request: Request) {
   const bonusWashes =
     promo.kind === "bonus_washes" ? Math.round(Number(promo.value)) : 0;
 
-  const mint = await admin.rpc("topup_subscription_for", {
+  const mintArgs: Record<string, unknown> = {
     p_user_id: userId,
     p_plan_id: planId,
     p_method: "promo",
     p_reference: reference,
     p_bonus_washes: bonusWashes,
-  });
+  };
+  if (pricing.active) {
+    mintArgs.p_category = pricing.category;
+    mintArgs.p_topup_amount = 0;
+  }
+  const mint = await admin.rpc("topup_subscription_for", mintArgs);
   if (mint.error) {
     return Response.json(
       { ok: false, error: "Could not redeem that code. Please try again." },

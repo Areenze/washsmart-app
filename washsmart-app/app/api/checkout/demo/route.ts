@@ -11,6 +11,7 @@
 
 import { userClient } from "@/lib/api-auth";
 import { adminClient } from "@/lib/supabase-admin";
+import { buyerPricing } from "@/lib/category-server";
 
 export async function POST(request: Request) {
   if (
@@ -52,13 +53,31 @@ export async function POST(request: Request) {
     );
   }
 
-  const mint = await admin.rpc("topup_subscription_for", {
+  const mintArgs: Record<string, unknown> = {
     p_user_id: auth.userId,
     p_plan_id: planId,
     p_method: "demo",
     p_reference: null,
     p_bonus_washes: 0,
-  });
+  };
+  // Category pricing (migration_055): demo packs price at the
+  // buyer's category like real ones (rollover top-up waived — demo).
+  const { data: plan } = await admin
+    .from("plans")
+    .select("amount,washes")
+    .eq("id", planId)
+    .maybeSingle();
+  if (plan) {
+    const pricing = await buyerPricing(admin, auth.userId, {
+      amount: Number(plan.amount),
+      washes: Number(plan.washes),
+    });
+    if (pricing.active) {
+      mintArgs.p_category = pricing.category;
+      mintArgs.p_topup_amount = pricing.rolloverTopup;
+    }
+  }
+  const mint = await admin.rpc("topup_subscription_for", mintArgs);
   if (mint.error) {
     return Response.json(
       { ok: false, error: "Could not activate your plan." },

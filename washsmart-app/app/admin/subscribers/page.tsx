@@ -7,6 +7,10 @@ import Link from "next/link";
 import { Badge, EmptyState } from "@/components/ui";
 import { fmtDate } from "@/lib/db/store";
 import {
+  isVehicleClass,
+  VEHICLE_CLASS_LABEL,
+} from "@/lib/vehicle-class";
+import {
   adminListSubscribers,
   type AdminSubscriberRow,
 } from "@/lib/db/admin";
@@ -100,7 +104,14 @@ export default function AdminSubscribersPage() {
                     <p className="text-xs text-gray-500">{r.email}</p>
                   </td>
                   <td className="px-5 py-4 text-gray-300">{r.phone}</td>
-                  <td className="px-5 py-4">{r.planName ?? "—"}</td>
+                  <td className="px-5 py-4">
+                    {r.planName ?? "—"}
+                    {isVehicleClass(r.pricedCategory) && (
+                      <span className="block text-xs text-gray-500">
+                        {VEHICLE_CLASS_LABEL[r.pricedCategory]}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-5 py-4">
                     {r.planStatus ? (
                       <Badge tone={tone(r.planStatus) as "green" | "amber" | "gray"}>

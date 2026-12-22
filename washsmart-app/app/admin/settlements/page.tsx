@@ -8,6 +8,10 @@ import Link from "next/link";
 import { Badge, ConfirmDialog, EmptyState } from "@/components/ui";
 import { fmtDate } from "@/lib/db/store";
 import {
+  isVehicleClass,
+  VEHICLE_CLASS_LABEL,
+} from "@/lib/vehicle-class";
+import {
   adminApproveSettlement,
   adminGenerateSettlement,
   adminListSettlements,
@@ -77,7 +81,7 @@ export default function AdminSettlementsPage() {
     setDialog({
       kind: "generate",
       title: "Generate settlement",
-      body: `${a.partnerName}\nWindow: ${a.windowLabel} · pays ${fmtDate(a.payDate)}\n\n${a.washes} wash${a.washes === 1 ? "" : "es"} · ${ngn(a.gross)} gross − ${ngn(a.fee)} fee (10%) = ${ngn(a.payable)} payable.\n\nThis creates a pending settlement for approval. Recorded in the audit log.`,
+      body: `${a.partnerName}\nWindow: ${a.windowLabel} · pays ${fmtDate(a.payDate)}\n\n${a.washes} wash${a.washes === 1 ? "" : "es"} · ${ngn(a.payable)} payable (rates net to partner, no WashSMART fee).\n\nThis creates a pending settlement for approval. Recorded in the audit log.`,
       confirmLabel: "Generate",
       run: async () => {
         const id = await adminGenerateSettlement(a);
@@ -174,12 +178,25 @@ export default function AdminSettlementsPage() {
                       <p className="text-gray-400">
                         {a.windowLabel} · pays {fmtDate(a.payDate)} ·{" "}
                         {a.washes} wash{a.washes === 1 ? "" : "es"} ·{" "}
-                        {ngn(a.gross)} − {ngn(a.fee)} fee ={" "}
                         <span className="font-bold text-[#e9f2ec]">
                           {ngn(a.payable)}
                         </span>{" "}
                         payable
                       </p>
+                      {(a.byCategory ?? []).length > 0 && (
+                        <p className="mt-0.5 text-xs text-gray-500">
+                          {(a.byCategory ?? [])
+                            .map(
+                              (row) =>
+                                `${
+                                  isVehicleClass(row.category)
+                                    ? VEHICLE_CLASS_LABEL[row.category]
+                                    : row.category
+                                } ${row.washes} × ${ngn(row.gross)}`
+                            )
+                            .join(" · ")}
+                        </p>
+                      )}
                     </div>
                     <button
                       onClick={() => askGenerate(a)}

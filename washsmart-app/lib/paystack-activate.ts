@@ -24,6 +24,9 @@
 
 import { adminClient } from "@/lib/supabase-admin";
 import { maybeSendSubscriberWelcome } from "@/lib/welcome";
+import { buyerPricing } from "@/lib/category-server";
+import { categoryPricingActive, promoDiscountFor } from "@/lib/category-pricing";
+import { isVehicleClass, type VehicleClass } from "@/lib/vehicle-class";
 
 export interface ActivateResult {
   ok: boolean;
@@ -44,6 +47,11 @@ interface Intent {
   expected_kobo: number;
   status: string;
   subscription_id: string | null;
+  /* Category pricing (migration_055); null on pre-055 intents. */
+  purpose?: string | null;
+  category?: string | null;
+  vehicle_id?: string | null;
+  topup_amount?: number | null;
 }
 
 export async function activatePaystackPayment(opts: {
@@ -138,14 +146,30 @@ export async function activatePaystackPayment(opts: {
   let planId: string | null = null;
   let bonusWashes = 0;
   let promoId: string | null = null;
-  let expectedOptions: number[] = [];
+  // Each acceptable paid amount carries the category/top-up it pays
+  // for, so the mint records exactly what was bought.
+  let expectedOptions: {
+    kobo: number;
+    category: VehicleClass | null;
+    topupAmount: number;
+  }[] = [];
 
   if (intent) {
     userId = intent.user_id;
     planId = intent.plan_id;
     bonusWashes = intent.bonus_washes ?? 0;
     promoId = intent.promo_id;
-    expectedOptions = [intent.expected_kobo];
+    expectedOptions = [
+      {
+        kobo: intent.expected_kobo,
+        // Pre-055 intents paid the saloon anchor: priced saloon,
+        // larger cars stay pending until top-up/renewal.
+        category: isVehicleClass(intent.category)
+          ? intent.category
+          : "saloon",
+        topupAmount: Number(intent.topup_amount ?? 0),
+      },
+    ];
     if (opts.planId && opts.planId !== intent.plan_id) {
       return { ok: false, status: 400, error: "Plan does not match the payment." };
     }
@@ -168,11 +192,31 @@ export async function activatePaystackPayment(opts: {
     }
     const { data: plan } = await admin
       .from("plans")
-      .select("amount")
+      .select("amount,washes")
       .eq("id", planId)
       .maybeSingle();
     if (!plan) return { ok: false, status: 400, error: "Unknown plan." };
-    expectedOptions = [Math.round(Number((plan as any).amount) * 100)];
+    // Legacy references may have paid the saloon anchor or (after
+    // migration_055) the buyer's computed category price + rollover
+    // top-up. Both are server-computed; nothing client-sent counts.
+    const pricing = await buyerPricing(admin, userId, {
+      amount: Number((plan as any).amount),
+      washes: Number((plan as any).washes),
+    });
+    expectedOptions = [
+      {
+        kobo: Math.round(Number((plan as any).amount) * 100),
+        category: "saloon",
+        topupAmount: 0,
+      },
+    ];
+    if (pricing.active) {
+      expectedOptions.push({
+        kobo: Math.round((pricing.price + pricing.rolloverTopup) * 100),
+        category: pricing.category,
+        topupAmount: pricing.rolloverTopup,
+      });
+    }
     // A discount that is valid for this buyer right now is also an
     // acceptable amount (caller path only — needs the user session).
     if (opts.promoCode && opts.userSb) {
@@ -184,7 +228,27 @@ export async function activatePaystackPayment(opts: {
       if (promo) {
         const disc = Number(promo.discount_naira ?? 0);
         if (disc > 0) {
-          expectedOptions.push(Math.round((Number((plan as any).amount) - disc) * 100));
+          expectedOptions.push({
+            kobo: Math.round((Number((plan as any).amount) - disc) * 100),
+            category: "saloon",
+            topupAmount: 0,
+          });
+        }
+        if (pricing.active) {
+          const catDisc = promoDiscountFor(
+            promo.kind,
+            Number(promo.value),
+            pricing.price
+          );
+          if (catDisc > 0) {
+            expectedOptions.push({
+              kobo: Math.round(
+                (pricing.price + pricing.rolloverTopup - catDisc) * 100
+              ),
+              category: pricing.category,
+              topupAmount: pricing.rolloverTopup,
+            });
+          }
         }
         promoId = promo.promo_id;
         bonusWashes = promo.kind === "bonus_washes" ? Math.round(Number(promo.value)) : 0;
@@ -213,18 +277,62 @@ export async function activatePaystackPayment(opts: {
   }
 
   // ---- amount guard (B2) ----
-  if (tx.currency !== "NGN" || !expectedOptions.includes(Number(tx.amount))) {
+  const matched = expectedOptions.find((o) => o.kobo === Number(tx.amount));
+  if (tx.currency !== "NGN" || !matched) {
     return { ok: false, status: 402, error: "Paid amount does not match the plan." };
   }
 
+  // ---- category top-up purpose: activate the pending vehicle ----
+  if (intent?.purpose === "category_topup") {
+    const topup = await admin.rpc("apply_category_topup", {
+      p_user_id: userId,
+      p_vehicle_id: intent.vehicle_id,
+      p_category: isVehicleClass(intent.category) ? intent.category : "saloon",
+      p_amount: Number(intent.topup_amount ?? 0),
+      p_reference: reference,
+    });
+    const topupSubId = (topup.data as string) ?? null;
+    if (topup.error || !topupSubId) {
+      const { data: raced } = await admin
+        .from("payments")
+        .select("subscription_id")
+        .eq("reference", reference)
+        .maybeSingle();
+      if (raced?.subscription_id) {
+        return { ok: true, status: 200, subscriptionId: raced.subscription_id, duplicate: true };
+      }
+      console.error("paystack activate: top-up apply failed", {
+        code: (topup.error as { code?: string } | null)?.code ?? "no-sub",
+        reference,
+      });
+      return {
+        ok: false,
+        status: 500,
+        error: "Payment verified, but activation failed. Contact support with your payment reference.",
+      };
+    }
+    await admin
+      .from("payment_intents")
+      .update({ status: "activated", subscription_id: topupSubId, updated_at: new Date().toISOString() })
+      .eq("reference", reference);
+    return { ok: true, status: 200, subscriptionId: topupSubId };
+  }
+
   // ---- mint (service-role-only RPC) ----
-  const mint = await admin.rpc("topup_subscription_for", {
+  // After migration_055 the RPC takes the priced category + rollover
+  // top-up actually paid for; before it, the legacy 5-arg call.
+  const mintArgs: Record<string, unknown> = {
     p_user_id: userId,
     p_plan_id: planId,
     p_method: "paystack",
     p_reference: reference,
     p_bonus_washes: bonusWashes,
-  });
+  };
+  if (await categoryPricingActive(admin)) {
+    mintArgs.p_category = matched.category ?? "saloon";
+    mintArgs.p_topup_amount = matched.topupAmount;
+  }
+  const mint = await admin.rpc("topup_subscription_for", mintArgs);
   const subId = (mint.data as string) ?? null;
   if (mint.error || !subId) {
     // A concurrent webhook + verify can race: the loser hits the

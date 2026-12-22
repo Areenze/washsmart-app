@@ -12,11 +12,18 @@ import {
   getExtrasStatus,
   getMySubscription,
   getPlans,
+  getPurchaseCategory,
+  isCategoryPricingActive,
   planPerkLines,
   type ExtrasStatus,
 } from "@/lib/db/store";
 import type { Plan, Subscription } from "@/lib/db/types";
-import { PROMO_NOTE, standardAmount } from "@/lib/promo";
+import { PROMO_NOTE, PROMO_NOTE_CATEGORY, standardAmount } from "@/lib/promo";
+import { planPriceForCategory } from "@/lib/category-pricing";
+import {
+  VEHICLE_CLASS_LABEL,
+  type VehicleClass,
+} from "@/lib/vehicle-class";
 
 export function SubscriptionSection() {
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -25,6 +32,11 @@ export function SubscriptionSection() {
   // m-2: a failed plan load showed an empty grid forever — error + retry.
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  // Category pricing (migration_055): prices shown are for the
+  // buyer's largest registered category.
+  const [categoryActive, setCategoryActive] = useState(false);
+  const [purchaseCategory, setPurchaseCategory] =
+    useState<VehicleClass>("saloon");
 
   useEffect(() => {
     (async () => {
@@ -41,6 +53,13 @@ export function SubscriptionSection() {
         return;
       }
       setExtras(await getExtrasStatus().catch(() => null));
+      const active = await isCategoryPricingActive().catch(() => false);
+      setCategoryActive(active);
+      if (active) {
+        setPurchaseCategory(
+          await getPurchaseCategory().catch(() => "saloon" as VehicleClass)
+        );
+      }
     })();
   }, [loadAttempt]);
 
@@ -57,6 +76,9 @@ export function SubscriptionSection() {
               <p className="mt-1 text-sm text-gray-400">
                 {subscription.washesRemaining} of {subscription.washesTotal}{" "}
                 washes left · expires {fmtDate(subscription.expiresAt)}
+                {categoryActive && subscription.pricedCategory
+                  ? ` · priced for ${VEHICLE_CLASS_LABEL[subscription.pricedCategory]}`
+                  : ""}
               </p>
               {extras?.eligible &&
                 (extras.available ? (
@@ -82,6 +104,13 @@ export function SubscriptionSection() {
           {subscription ? "Change Your Plan" : "Choose Your Subscription"}
         </h2>
         <p className="mt-3 text-gray-400">Simple plans for every lifestyle.</p>
+        {categoryActive && (
+          <p className="mx-auto mt-2 max-w-xl text-sm text-gray-400">
+            Prices below are for your largest registered car category (
+            {VEHICLE_CLASS_LABEL[purchaseCategory]}). One credit washes
+            any of your registered cars.
+          </p>
+        )}
       </div>
 
       {loadError && plans.length === 0 ? (
@@ -102,6 +131,9 @@ export function SubscriptionSection() {
         {plans.map((plan, i) => {
           const isCurrent = subscription?.planId === plan.id;
           const dimmed = !!subscription && !isCurrent;
+          const displayAmount = categoryActive
+            ? planPriceForCategory(plan, purchaseCategory)
+            : plan.amount;
           return (
             <Reveal key={plan.id} delay={i * 150}>
             <div
@@ -126,15 +158,15 @@ export function SubscriptionSection() {
               )}
               <h3 className="text-xl font-bold">{plan.name}</h3>
               <div className="mt-5 text-4xl font-bold">
-                {plan.price}{" "}
+                ₦{displayAmount.toLocaleString("en-NG")}{" "}
                 <span className="align-middle text-lg font-semibold text-gray-500 line-through">
-                  ₦{standardAmount(plan.amount, plan.washes).toLocaleString("en-NG")}
+                  ₦{standardAmount(displayAmount, plan.washes).toLocaleString("en-NG")}
                 </span>
                 <span className="text-sm font-normal text-gray-400">/30 days</span>
               </div>
               <p className="mt-2">
                 <span className="inline-block rounded-full bg-[#20a957]/10 px-3 py-1 text-xs font-bold text-[#48d87c]">
-                  🎉 PROMO PRICE — SAVE ₦{(standardAmount(plan.amount, plan.washes) - plan.amount).toLocaleString("en-NG")}
+                  🎉 PROMO PRICE — SAVE ₦{(standardAmount(displayAmount, plan.washes) - displayAmount).toLocaleString("en-NG")}
                 </span>
               </p>
               <div className="mt-6 space-y-3 text-sm">
@@ -166,7 +198,7 @@ export function SubscriptionSection() {
       )}
 
       <p className="mx-auto mt-8 max-w-2xl text-center text-sm font-semibold text-[#48d87c]">
-        {PROMO_NOTE}
+        {categoryActive ? PROMO_NOTE_CATEGORY : PROMO_NOTE}
       </p>
 
       <p className="mt-6 text-center text-xs text-gray-500">

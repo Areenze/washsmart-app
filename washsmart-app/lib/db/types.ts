@@ -20,10 +20,14 @@ export interface Partner {
   /** Legacy flat payout — superseded by the class rates below
    * (migration_047); kept for older settlement records. */
   settlementRate: number;
-  /** ₦ payout per verified saloon wash (migration_047). */
+  /** ₦ payout per verified Compact wash (migration_055). */
+  settlementRateCompact: number;
+  /** ₦ payout per verified Saloon wash (migration_047/055). */
   settlementRateSaloon: number;
-  /** ₦ payout per verified SUV wash (migration_047). */
+  /** ₦ payout per verified SUV/Crossover wash (migration_047/055). */
   settlementRateSuv: number;
+  /** ₦ payout per verified Large wash (migration_055). */
+  settlementRateLarge: number;
   bankName: string;
   /** last 4 digits of the settlement account, for display */
   bankLast4: string;
@@ -190,9 +194,13 @@ export interface Vehicle {
   label: string; // e.g. "Toyota Camry"
   plate: string;
   color: string;
-  /** Settlement class (migration_047): auto-classified from the
+  /** Pricing category (migration_047/055): auto-classified from the
    * label, correctable by the subscriber. */
-  bodyClass: "saloon" | "suv";
+  bodyClass: import("@/lib/vehicle-class").VehicleClass;
+  /** Added mid-cycle in a larger category than the live pack was
+   * priced at (migration_055): not washable until the category
+   * top-up is paid or the plan renews at the larger category. */
+  pendingActivation?: boolean;
 }
 
 export interface Subscription {
@@ -207,6 +215,12 @@ export interface Subscription {
   startedAt: string; // ISO
   expiresAt: string; // ISO — wash credits valid until (30 days from purchase)
   email: string;
+  /** Category this pack was priced at (migration_055): the largest
+   * registered category at purchase. Cars in a larger category are
+   * pending until top-up/renewal. For gift/referral packs this is
+   * the cap — the giver's/referrer's priced category. Undefined
+   * before migration_055. */
+  pricedCategory?: import("@/lib/vehicle-class").VehicleClass;
   /** Subscriber's display name — only populated on the partner-side
    * inspect stubs (migration_043), where the verify screen shows it. */
   subscriberName?: string;
@@ -230,7 +244,7 @@ export interface WashTransaction {
   scannedByStaffId?: string | null;
   /** Vehicle class snapshotted at redemption (migration_047);
    * null on washes recorded before it. */
-  vehicleClass?: string | null;
+  vehicleClass?: import("@/lib/vehicle-class").VehicleClass | null;
 }
 
 export interface Payment {
@@ -311,6 +325,12 @@ export interface LedgerEntry {
 }
 
 /** Live, not-yet-settled current cycle (computed from this month's washes). */
+export interface CategoryBreakdownRow {
+  category: string; // vehicle_class snapshot, 'saloon' when unrecorded
+  washes: number;
+  gross: number;
+}
+
 export interface PendingSettlement {
   period: string;
   periodStart: string; // ISO
@@ -322,6 +342,8 @@ export interface PendingSettlement {
   payable: number;
   settlementDate: string; // ISO — 5th of next month
   rate: number;
+  /** Washes + gross by vehicle category (migration_055 statement). */
+  byCategory?: CategoryBreakdownRow[];
 }
 
 export type PartnerLoginResult =
@@ -337,7 +359,10 @@ export type RedeemFailure =
   | "already-used"
   | "bad-code"
   | "code-locked"
-  | "vehicle-required";
+  | "vehicle-required"
+  /** Car added mid-cycle in a larger category; top-up/renewal due
+   * before it can be washed (migration_055). */
+  | "vehicle-pending";
 
 export interface LocationRequest {
   id: string;
