@@ -47,7 +47,7 @@ const MONEY_FLOW: { title: string; body: string }[] = [
   },
   {
     title: "Twice-monthly settlement",
-    body: "Settlements run twice a month: washes from the 1st–15th are paid around the 20th, and washes from the 16th–month-end around the 5th. WashSMART verifies the period's washes, checks for duplicate or fraudulent QR redemptions, applies refunds/disputes, deducts the WashSMART commission and produces your settlement statement.",
+    body: "Settlements run twice a month: washes from the 1st–15th are paid around the 20th, and washes from the 16th–month-end around the 5th. WashSMART verifies the period's washes, checks for duplicate or fraudulent QR redemptions, applies refunds/disputes and produces your settlement statement — no fee is deducted from your rate.",
   },
   {
     title: "WashSMART pays you",
@@ -59,7 +59,7 @@ const WHY_MONTHLY = [
   "Verify every completed wash before money moves",
   "Detect duplicate or fraudulent QR redemptions",
   "Account for refunds and disputes",
-  "Calculate WashSMART's commission transparently",
+  "Show every wash and amount on one statement",
   "Produce one clean settlement statement per cycle",
 ];
 

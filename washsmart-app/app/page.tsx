@@ -588,7 +588,7 @@ export default function EntryPage() {
               number of your cars: 1 on Basic, 2 on Standard, 3 on Premium,
               4 on Premium Plus.
               {categoryActive
-                ? " Your price depends on your largest car category — one credit washes any of your registered cars."
+                ? " Your price depends on your largest car category — one credit washes any car covered by your plan."
                 : ""}
             </p>
           </Reveal>

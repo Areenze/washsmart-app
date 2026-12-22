@@ -288,7 +288,7 @@ export default function SettlementStatementPage() {
 
       <p className="mt-6 text-xs text-gray-500">
         Every naira is traceable: wash earnings (+) accrue per verified QR
-        redemption, WashSMART commission and adjustments (−) are applied at
+        redemption, adjustments (−) are applied at
         settlement, and the payout (−) zeroes the cycle.
       </p>
     </section>

@@ -401,7 +401,7 @@ function PayInner() {
             <p className="mt-2 text-xs text-gray-400">
               Priced for your largest registered car category (
               {VEHICLE_CLASS_LABEL[quote.category]}). One credit washes
-              any of your registered cars.
+              any car covered by your plan.
             </p>
           )}
           {quote && quote.rolloverTopup > 0 && (
