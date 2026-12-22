@@ -1479,7 +1479,9 @@ begin
 end;
 $$;
 revoke all on function public.generate_settlement(text, timestamptz, timestamptz, timestamptz, text)
+  from public, anon;
 grant execute on function public.generate_settlement(text, timestamptz, timestamptz, timestamptz, text)
+  to authenticated;
 
 
 -- Extras session pay (Mm, 2026-12-22): redeem_extras_session copied
