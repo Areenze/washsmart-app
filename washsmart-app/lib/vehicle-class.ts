@@ -68,6 +68,9 @@ export function largestVehicleClass(
  * while Evoque/Velar tokens below keep those crossovers in 'suv'
  * (the phrase check excludes labels carrying an SUV token). */
 const LARGE_PHRASES = [
+  "g-wagon",
+  "g wagon",
+  "g-class",
   "land cruiser",
   "range rover",
   "grand cherokee l",
@@ -82,10 +85,14 @@ const LARGE_TOKENS = new Set([
   "navigator", "qx80", "fortuner", "4runner", "everest", "pajero",
   "sienna", "odyssey", "carnival", "hiace", "minivan", "gx", "lx",
   "gls", "x7", "q7", "discovery", "defender", "durango", "cx-9", "cx9",
-  "landcruiser",
+  "landcruiser", "touareg", "xc90", "q8", "qx60", "mdx", "cx-90",
+  "cx90", "5008", "staria", "coaster", "g63", "g65", "g500", "g550",
 ]);
 
-const SUV_PHRASES = ["santa fe", "x-trail", "grand cherokee"];
+const SUV_PHRASES = [
+  "santa fe", "x-trail", "grand cherokee", "corolla cross",
+  "eclipse cross", "grand vitara", "mg zs", "mg hs",
+];
 
 const SUV_TOKENS = new Set([
   "rav4", "cr-v", "crv", "hr-v", "hrv", "venza", "evoque", "velar",
@@ -94,7 +101,11 @@ const SUV_TOKENS = new Set([
   "edge", "murano", "rogue", "xterra", "forester", "outback",
   "crosstrek", "cx-3", "cx-30", "cx-5", "cx-50", "outlander",
   "wrangler", "cherokee", "compass", "equinox", "nx", "rx", "ux", "rz",
-  "cx3", "cx5", "cx30", "cx50", "suv", "crossover", "4x4",
+  "cx3", "cx5", "cx30", "cx50", "suv", "crossover", "4x4", "c-hr",
+  "chr", "qashqai", "juke", "asx", "tiguan", "xc60", "macan",
+  "cayenne", "x2", "x4", "kona", "tiggo", "h6", "jolion", "coolray",
+  "atto", "territory", "rush", "vitara", "zr-v", "zrv", "rdx",
+  "3008", "duster", "jimny",
 ]);
 
 const COMPACT_TOKENS = new Set([
