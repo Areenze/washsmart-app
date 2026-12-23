@@ -57,7 +57,7 @@ function subscriberWelcomeHtml(opts: {
 <li>The partner scans it — one wash is deducted. Done.</li>
 </ol>
 ${btn(`${APP_URL}/app`, "Open my dashboard")}
-<p style="color:#8a938d;font-size:13px;">One subscription covers all your registered cars, and every wash draws from the same credit pool.</p>`);
+<p style="color:#8a938d;font-size:13px;">Your plan covers the cars included in it (Basic 1, Standard 2, Premium 3, Premium Plus 4), and every wash draws from the same credit pool.</p>`);
 }
 
 /** Send the first-time subscriber welcome (in-app + email). No-op for

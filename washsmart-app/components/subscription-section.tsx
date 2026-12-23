@@ -108,7 +108,7 @@ export function SubscriptionSection() {
           <p className="mx-auto mt-2 max-w-xl text-sm text-gray-400">
             Prices below are for your largest registered car category (
             {VEHICLE_CLASS_LABEL[purchaseCategory]}). One credit washes
-            any of your registered cars.
+            any car covered by your plan.
           </p>
         )}
       </div>

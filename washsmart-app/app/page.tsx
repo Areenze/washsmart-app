@@ -413,8 +413,9 @@ export default function EntryPage() {
           <Reveal delay={150}>
             <p className="mx-auto mt-8 max-w-2xl text-center text-gray-400">
               If you already pay for car washes regularly, a subscription makes
-              your routine simpler — and one subscription covers every car you
-              register.
+              your routine simpler — and one subscription covers the cars on
+              your plan, from 1 car on Basic to 4 on Premium Plus, all
+              drawing from the same credit pool.
             </p>
           </Reveal>
         </div>
