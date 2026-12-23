@@ -423,35 +423,45 @@ export function ConfirmDialog({
 }
 
 /* "Coming soon" store badges (Mm, 2026-12-23 — advertise Play Store
- * and App Store arrival; PWA is the live app until native ships). */
-export function StoreBadges({ light = false }: { light?: boolean }) {
-  const badge = light
-    ? "border-[#d7e5dc] bg-white text-[#101613]"
-    : "border-white/20 bg-white/5 text-white";
-  const sub = light ? "text-[#4b5751]" : "text-gray-400";
+ * and App Store arrival; PWA is the live app until native ships).
+ * Solid black badges with the real store marks, readable on both the
+ * dark homepage hero and the light holding page. */
+export function StoreBadges() {
+  const badge =
+    "inline-flex items-center gap-2.5 rounded-xl border border-black bg-black px-4 py-2 text-white shadow-sm";
   return (
     <div className="flex flex-wrap items-center gap-2.5">
-      <span
-        className={`inline-flex items-center gap-2.5 rounded-xl border px-4 py-2 ${badge}`}
-      >
-        <span aria-hidden className="text-xl leading-none">
-          ▶
-        </span>
+      <span className={badge}>
+        <svg
+          aria-hidden
+          viewBox="0 0 24 24"
+          className="h-6 w-6 shrink-0"
+          role="img"
+        >
+          <path fill="#00d2ff" d="M3.6 2.3 13.7 12 3.6 21.7c-.4-.3-.6-.8-.6-1.5V3.8c0-.7.2-1.2.6-1.5Z" />
+          <path fill="#ffe900" d="m17.4 8.3-3.7 3.7L3.6 2.3c.4-.3 1-.3 1.7.1l12.1 5.9Z" />
+          <path fill="#ff3a44" d="M17.4 15.7 5.3 21.6c-.7.4-1.3.4-1.7.1l10.1-9.7 3.7 3.7Z" />
+          <path fill="#00f076" d="m21.2 10.4-3.8-2.1-3.7 3.7 3.7 3.7 3.8-2.1c1.1-.6 1.1-2.6 0-3.2Z" />
+        </svg>
         <span className="text-left leading-tight">
-          <span className={`block text-[10px] font-semibold uppercase tracking-wide ${sub}`}>
+          <span className="block text-[10px] font-semibold uppercase tracking-wide text-gray-300">
             Coming soon on
           </span>
           <span className="block text-sm font-bold">Google Play</span>
         </span>
       </span>
-      <span
-        className={`inline-flex items-center gap-2.5 rounded-xl border px-4 py-2 ${badge}`}
-      >
-        <span aria-hidden className="text-xl leading-none">
-          
-        </span>
+      <span className={badge}>
+        <svg
+          aria-hidden
+          viewBox="0 0 24 24"
+          className="h-6 w-6 shrink-0"
+          fill="currentColor"
+          role="img"
+        >
+          <path d="M17.05 12.54c-.03-2.89 2.36-4.27 2.47-4.34-1.35-1.97-3.44-2.24-4.18-2.27-1.78-.18-3.47 1.05-4.37 1.05-.9 0-2.29-1.02-3.77-1-1.94.03-3.72 1.13-4.72 2.86-2.01 3.49-.51 8.66 1.45 11.5.96 1.39 2.1 2.94 3.6 2.88 1.45-.06 2-.93 3.74-.93s2.24.93 3.77.9c1.56-.02 2.55-1.41 3.5-2.8 1.1-1.61 1.56-3.17 1.58-3.25-.03-.01-3.04-1.17-3.07-4.6ZM14.15 4.06c.8-.97 1.34-2.31 1.19-3.65-1.15.05-2.55.77-3.38 1.74-.74.86-1.39 2.23-1.22 3.55 1.29.1 2.6-.65 3.41-1.64Z" />
+        </svg>
         <span className="text-left leading-tight">
-          <span className={`block text-[10px] font-semibold uppercase tracking-wide ${sub}`}>
+          <span className="block text-[10px] font-semibold uppercase tracking-wide text-gray-300">
             Coming soon on the
           </span>
           <span className="block text-sm font-bold">App Store</span>

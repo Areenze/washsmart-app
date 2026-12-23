@@ -296,7 +296,7 @@ export default function ComingSoonPage() {
             The WashSMART app is on its way to your phone
           </p>
           <div className="flex justify-center">
-            <StoreBadges light />
+            <StoreBadges />
           </div>
         </div>
 
