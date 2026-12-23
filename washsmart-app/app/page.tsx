@@ -8,7 +8,7 @@
 import Link from "next/link";
 import { useEffect, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
-import { IconChip, Reveal, BrandLink } from "@/components/ui";
+import { IconChip, Reveal, BrandLink, StoreBadges } from "@/components/ui";
 import { getPlans, isCategoryPricingActive } from "@/lib/db/store";
 import { PROMO_NOTE, PROMO_NOTE_CATEGORY, standardAmount } from "@/lib/promo";
 import {
@@ -315,6 +315,13 @@ export default function EntryPage() {
               >
                 🚗 I Own a Car — Wash It Monthly, For Less &rarr;
               </Link>
+            </div>
+
+            <div
+              className="hero-line mt-6"
+              style={{ "--d": "0.94s" } as CSSProperties}
+            >
+              <StoreBadges />
             </div>
 
             {/* Location search pill → partner finder */}

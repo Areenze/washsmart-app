@@ -421,3 +421,42 @@ export function ConfirmDialog({
     </div>
   );
 }
+
+/* "Coming soon" store badges (Mm, 2026-12-23 — advertise Play Store
+ * and App Store arrival; PWA is the live app until native ships). */
+export function StoreBadges({ light = false }: { light?: boolean }) {
+  const badge = light
+    ? "border-[#d7e5dc] bg-white text-[#101613]"
+    : "border-white/20 bg-white/5 text-white";
+  const sub = light ? "text-[#4b5751]" : "text-gray-400";
+  return (
+    <div className="flex flex-wrap items-center gap-2.5">
+      <span
+        className={`inline-flex items-center gap-2.5 rounded-xl border px-4 py-2 ${badge}`}
+      >
+        <span aria-hidden className="text-xl leading-none">
+          ▶
+        </span>
+        <span className="text-left leading-tight">
+          <span className={`block text-[10px] font-semibold uppercase tracking-wide ${sub}`}>
+            Coming soon on
+          </span>
+          <span className="block text-sm font-bold">Google Play</span>
+        </span>
+      </span>
+      <span
+        className={`inline-flex items-center gap-2.5 rounded-xl border px-4 py-2 ${badge}`}
+      >
+        <span aria-hidden className="text-xl leading-none">
+          
+        </span>
+        <span className="text-left leading-tight">
+          <span className={`block text-[10px] font-semibold uppercase tracking-wide ${sub}`}>
+            Coming soon on the
+          </span>
+          <span className="block text-sm font-bold">App Store</span>
+        </span>
+      </span>
+    </div>
+  );
+}

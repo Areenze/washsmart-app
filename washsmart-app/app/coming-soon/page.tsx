@@ -5,7 +5,7 @@
  * into public.waitlist_signups; signups land in the admin Requests inbox. */
 
 import { useEffect, useState } from "react";
-import { Logo } from "@/components/ui";
+import { Logo, StoreBadges } from "@/components/ui";
 import { submitWaitlistSignup, waitlistWhatsappShareUrl } from "@/lib/db/store";
 
 const LAGOS_AREAS = [
@@ -289,6 +289,15 @@ export default function ComingSoonPage() {
               </form>
             </>
           )}
+        </div>
+
+        <div className="mt-10 flex flex-col items-center gap-3">
+          <p className="text-sm font-semibold text-[#4b5751]">
+            The WashSMART app is on its way to your phone
+          </p>
+          <div className="flex justify-center">
+            <StoreBadges light />
+          </div>
         </div>
 
         {/* What WashSMART is */}
