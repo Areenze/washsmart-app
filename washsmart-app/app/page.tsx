@@ -11,10 +11,15 @@ import { useRouter } from "next/navigation";
 import { IconChip, Reveal, BrandLink } from "@/components/ui";
 import { getPlans, isCategoryPricingActive } from "@/lib/db/store";
 import { PROMO_NOTE, PROMO_NOTE_CATEGORY, standardAmount } from "@/lib/promo";
-import { CATEGORY_PER_WASH } from "@/lib/category-pricing";
+import {
+  CATEGORY_PER_WASH,
+  planPriceForCategory,
+} from "@/lib/category-pricing";
 import {
   VEHICLE_CLASSES,
   VEHICLE_CLASS_LABEL,
+  VEHICLE_CLASS_SHORT,
+  type VehicleClass,
 } from "@/lib/vehicle-class";
 import type { Plan } from "@/lib/db/types";
 
@@ -148,6 +153,8 @@ export default function EntryPage() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [plans, setPlans] = useState<Plan[] | null>(null);
   const [categoryActive, setCategoryActive] = useState(false);
+  const [priceCategory, setPriceCategory] =
+    useState<VehicleClass>("saloon");
   const router = useRouter();
 
   const findWash = (e: React.FormEvent) => {
@@ -585,10 +592,34 @@ export default function EntryPage() {
               number of your cars: 1 on Basic, 2 on Standard, 3 on Premium,
               4 on Premium Plus.
               {categoryActive
-                ? " Prices below are for Saloon cars — Compact pays less, SUV and Large pay more, set by your largest car. One credit washes any car covered by your plan."
+                ? " Pick your car category below to see your price — Compact pays less, SUV and Large pay more, set by your largest car. One credit washes any car covered by your plan."
                 : ""}
             </p>
           </Reveal>
+          {categoryActive && (
+            <div
+              className="mx-auto mt-8 flex max-w-xl flex-wrap justify-center gap-2"
+              role="tablist"
+              aria-label="Car category"
+            >
+              {VEHICLE_CLASSES.map((c) => (
+                <button
+                  key={c}
+                  role="tab"
+                  aria-selected={priceCategory === c}
+                  onClick={() => setPriceCategory(c)}
+                  className={`rounded-full px-4 py-2 text-sm font-bold transition-all active:scale-[0.97] ${
+                    priceCategory === c
+                      ? "bg-[#20a957] text-white"
+                      : "bg-white/10 text-gray-300 hover:bg-white/15"
+                  }`}
+                >
+                  {VEHICLE_CLASS_SHORT[c]} · ₦
+                  {CATEGORY_PER_WASH[c].toLocaleString("en-NG")}/wash
+                </button>
+              ))}
+            </div>
+          )}
           <div className="mx-auto mt-10 grid max-w-6xl gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {(plans ?? []).map((p, i) => (
               <Reveal key={p.id} delay={i * 100}>
@@ -608,16 +639,24 @@ export default function EntryPage() {
                     {p.name}
                   </p>
                   <p className="mt-2 text-4xl font-bold">
-                    ₦{p.amount.toLocaleString("en-NG")}{" "}
+                    ₦{(categoryActive
+                      ? planPriceForCategory(p, priceCategory)
+                      : p.amount
+                    ).toLocaleString("en-NG")}{" "}
                     <span className="align-middle text-lg font-semibold text-gray-500 line-through">
-                      ₦{standardAmount(p.amount, p.washes).toLocaleString(
-                        "en-NG"
-                      )}
+                      ₦{standardAmount(
+                        categoryActive
+                          ? planPriceForCategory(p, priceCategory)
+                          : p.amount,
+                        p.washes
+                      ).toLocaleString("en-NG")}
                     </span>
                   </p>
                   <p className="mt-1 text-sm text-gray-400">
                     per 30 days
-                    {categoryActive ? " · Saloon category" : ""}
+                    {categoryActive
+                      ? ` · ${VEHICLE_CLASS_LABEL[priceCategory]} category`
+                      : ""}
                   </p>
                   <p className="mt-2">
                     <span className="inline-block rounded-full bg-[#20a957]/15 px-3 py-1 text-xs font-bold text-[#48d87c]">
