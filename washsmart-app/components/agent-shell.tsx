@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { Brand, ResponsiveLogo } from "@/components/ui";
+import { BrandLink } from "@/components/ui";
 import PullToRefresh from "@/components/pull-to-refresh";
 import FitDebug from "@/components/fit-debug";
 import { agentLogout, currentAgentSessionStrict } from "@/lib/db/agents";
@@ -63,10 +63,7 @@ export default function AgentShell({ children }: { children: ReactNode }) {
       <FitDebug />
       <header className="border-b bg-[#111a14] px-3 py-4 sm:px-5">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <Link href="/agent/dashboard" className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-            <ResponsiveLogo />
-            <Brand />
-          </Link>
+          <BrandLink responsive />
           <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
             {/* The code chip hides on phones: logo + wordmark + chip + Log
              * out cannot all fit ~320px, and the dashboard body already

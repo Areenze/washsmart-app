@@ -8,16 +8,23 @@
 
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 
+/* The W tile is THE WashSMART mark everywhere (Mm, 2026-12-23 —
+ * brand unification; the green-circle/red-car header mark is
+ * retired). Same artwork as PWA icons, favicon, print and social. */
 export function Logo({ size = 40 }: { size?: number }) {
   return (
-    <div
-      className="flex items-center justify-center rounded-full bg-[#20a957] text-white"
-      style={{ width: size, height: size, fontSize: size * 0.5 }}
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src="/brand/washsmart-mark.png"
+      alt=""
       aria-hidden
-    >
-      🚗
-    </div>
+      width={size}
+      height={size}
+      style={{ width: size, height: size }}
+      className="shrink-0 rounded-[22%]"
+    />
   );
 }
 
@@ -43,6 +50,22 @@ export function ResponsiveLogo() {
         <Logo />
       </span>
     </>
+  );
+}
+
+/* Logo + wordmark as one home link (Mm, 2026-12-23): tapping the
+ * brand anywhere in the app returns to the homepage. `responsive`
+ * uses the shell-header sizing; plain uses the full 40px mark. */
+export function BrandLink({ responsive = false }: { responsive?: boolean }) {
+  return (
+    <Link
+      href="/"
+      aria-label="WashSMART — home"
+      className="flex items-center gap-2"
+    >
+      {responsive ? <ResponsiveLogo /> : <Logo />}
+      <Brand />
+    </Link>
   );
 }
 

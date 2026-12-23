@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { Suspense } from "react";
-import { Brand, Logo } from "@/components/ui";
+import { BrandLink } from "@/components/ui";
 import { PartnersSection } from "@/components/partners-section";
 
 export default function FindAWashPage() {
@@ -13,10 +13,7 @@ export default function FindAWashPage() {
     <main className="min-h-screen bg-[#0a0f0c] text-[#e9f2ec]">
       <header className="sticky top-0 z-50 border-b border-white/5 bg-[#111a14]/90 backdrop-blur-md px-5 py-4">
         <div className="mx-auto flex max-w-7xl items-center justify-between">
-          <Link href="/" className="flex items-center gap-2" aria-label="WashSMART home">
-            <Logo />
-            <Brand />
-          </Link>
+          <BrandLink />
           <Link
             href="/app/signup"
             className="rounded-full bg-[#20a957] px-5 py-2.5 text-sm font-bold text-white transition-all duration-200 hover:bg-[#1a8a47]"
@@ -48,8 +45,7 @@ export default function FindAWashPage() {
       <footer className="border-t border-white/5 bg-[#111a14] px-5 py-8">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 text-sm text-gray-500 sm:flex-row">
           <div className="flex items-center gap-2">
-            <Logo />
-            <Brand />
+            <BrandLink />
           </div>
           <div className="flex gap-6">
             <Link href="/#plans" className="hover:text-white">Plans</Link>

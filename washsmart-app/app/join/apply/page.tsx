@@ -8,16 +8,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import {
-  Brand,
-  Card,
-  DAY_HOURS,
-  Field,
-  Logo,
-  PrimaryButton,
-  StepDots,
-  inputClass,
-} from "@/components/ui";
+import { Card, DAY_HOURS, Field, PrimaryButton, StepDots, inputClass, BrandLink } from "@/components/ui";
 import { submitApplication, type ApplicationInput } from "@/lib/db/store";
 import { normalizePhone, isValidPhone, PHONE_ERROR } from "@/lib/phone";
 import { deletePhoto, uploadPhoto } from "@/lib/db/photos";
@@ -506,10 +497,7 @@ function ApplyWizard() {
     <main className="min-h-screen bg-[#0a0f0c] text-[#e9f2ec]">
       <header className="border-b bg-[#111a14] px-5 py-4">
         <div className="mx-auto flex max-w-7xl items-center justify-between">
-          <Link href="/" className="flex items-center gap-2">
-            <Logo />
-            <Brand />
-          </Link>
+          <BrandLink />
           <span className="text-sm font-semibold text-gray-400">
             Partner Application
           </span>

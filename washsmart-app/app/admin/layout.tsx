@@ -7,7 +7,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Brand, Logo } from "@/components/ui";
+import { BrandLink } from "@/components/ui";
 import NotificationBell from "@/components/notification-bell";
 import { getProfile, isAdmin, signOut } from "@/lib/db/store";
 import { getSupabase } from "@/lib/db/supabase";
@@ -109,10 +109,7 @@ export default function AdminShell({ children }: { children: ReactNode }) {
       <main className="min-h-screen bg-[#0a0f0c] text-[#e9f2ec]">
         <header className="border-b border-white/5 bg-[#111a14] px-5 py-4">
           <div className="mx-auto flex max-w-7xl items-center justify-between">
-            <Link href="/" className="flex items-center gap-2">
-              <Logo />
-              <Brand />
-            </Link>
+            <BrandLink />
             <span className="text-sm font-semibold text-gray-400">Admin</span>
           </div>
         </header>
@@ -181,10 +178,7 @@ export default function AdminShell({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen bg-[#0a0f0c] text-[#e9f2ec]">
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-white/5 bg-[#0d130f] p-4 md:flex">
-        <Link href="/admin/dashboard" className="flex items-center gap-2 px-2 py-3">
-          <Logo />
-          <Brand />
-        </Link>
+        <BrandLink />
         <p className="px-2 pb-1 text-[11px] font-bold uppercase tracking-widest text-gray-500">
           Network Control
         </p>
@@ -228,10 +222,7 @@ export default function AdminShell({ children }: { children: ReactNode }) {
         {/* Mobile topbar */}
         <header className="sticky top-0 z-40 border-b border-white/5 bg-[#0d130f]/95 backdrop-blur-md md:hidden">
           <div className="flex items-center justify-between px-4 py-3">
-            <Link href="/admin/dashboard" className="flex items-center gap-2">
-              <Logo />
-              <Brand />
-            </Link>
+            <BrandLink />
             <div className="flex items-center gap-3">
               <NotificationBell audience="admin" href="/admin/notifications" />
               <button

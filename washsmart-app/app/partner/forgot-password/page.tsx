@@ -7,7 +7,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Brand, Logo } from "@/components/ui";
+import { BrandLink } from "@/components/ui";
 import { listApprovedPartners } from "@/lib/db/store";
 import type { Partner } from "@/lib/db/types";
 
@@ -63,10 +63,7 @@ export default function PartnerForgotPassword() {
     <main className="min-h-screen bg-[#0a0a0a] text-[#f2f2f2]">
       <header className="border-b bg-[#151515] px-5 py-4">
         <div className="mx-auto flex max-w-7xl items-center justify-between">
-          <Link href="/" className="flex items-center gap-2">
-            <Logo />
-            <Brand />
-          </Link>
+          <BrandLink />
           <span className="rounded-md bg-[#ffffff]/15 px-2 py-1 text-[10px] font-bold tracking-[0.14em] text-[#ffffff]">PARTNER PORTAL</span>
         </div>
       </header>

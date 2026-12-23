@@ -11,7 +11,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { Brand, ResponsiveLogo } from "@/components/ui";
+import { BrandLink } from "@/components/ui";
 import NotificationBell from "@/components/notification-bell";
 import PullToRefresh from "@/components/pull-to-refresh";
 import FitDebug from "@/components/fit-debug";
@@ -136,13 +136,12 @@ export default function PartnerShell({ children }: { children: ReactNode }) {
       <FitDebug />
       <header className="border-b bg-[#151515] px-3 py-4 sm:px-5">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <Link href="/partner/dashboard" className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-            <ResponsiveLogo />
-            <Brand />
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+            <BrandLink responsive />
             <span className="ml-1 hidden rounded-md bg-[#ffffff]/15 px-2 py-1 text-[10px] font-bold tracking-[0.14em] text-[#ffffff] sm:inline-block">
               PARTNER PORTAL
             </span>
-          </Link>
+          </div>
           <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
             <div className="hidden text-right sm:block">
               <p className="text-sm font-bold">

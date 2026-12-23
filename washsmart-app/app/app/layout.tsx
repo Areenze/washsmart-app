@@ -8,7 +8,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Brand, ResponsiveLogo } from "@/components/ui";
+import { BrandLink } from "@/components/ui";
 import NotificationBell from "@/components/notification-bell";
 import PullToRefresh, { RefreshButton } from "@/components/pull-to-refresh";
 import FitDebug from "@/components/fit-debug";
@@ -142,10 +142,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
       <FitDebug />
       <header className="sticky top-0 z-40 border-b border-white/5 bg-[#111a14]/90 px-3 py-3 backdrop-blur-md sm:px-5 sm:py-4">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <Link href="/app" className="flex min-w-0 items-center gap-1.5 sm:gap-2" aria-label="WashSMART home">
-            <ResponsiveLogo />
-            <Brand />
-          </Link>
+          <BrandLink responsive />
           {!hideTabs && (
           <nav className="hidden items-center gap-6 text-sm font-semibold md:flex">
             {tabs.map((t) => (

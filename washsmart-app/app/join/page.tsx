@@ -5,7 +5,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Brand, Logo } from "@/components/ui";
+import { BrandLink } from "@/components/ui";
 
 const benefits = [
   ["👥", "Steady customers", "Subscribers are directed to your wash bays every week."],
@@ -41,10 +41,7 @@ function JoinLandingInner() {
     <main className="min-h-screen bg-[#0a0f0c] text-[#e9f2ec]">
       <header className="border-b bg-[#111a14] px-5 py-4">
         <div className="mx-auto flex max-w-7xl items-center justify-between">
-          <Link href="/" className="flex items-center gap-2">
-            <Logo />
-            <Brand />
-          </Link>
+          <BrandLink />
           <Link href="/partner" className="text-sm font-semibold text-[#48d87c]">
             Already a partner? Log in
           </Link>

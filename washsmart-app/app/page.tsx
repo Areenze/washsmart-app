@@ -8,7 +8,7 @@
 import Link from "next/link";
 import { useEffect, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
-import { Brand, IconChip, Logo, Reveal } from "@/components/ui";
+import { IconChip, Reveal, BrandLink } from "@/components/ui";
 import { getPlans, isCategoryPricingActive } from "@/lib/db/store";
 import { PROMO_NOTE, PROMO_NOTE_CATEGORY, standardAmount } from "@/lib/promo";
 import { CATEGORY_PER_WASH } from "@/lib/category-pricing";
@@ -183,8 +183,7 @@ export default function EntryPage() {
       <header className="sticky top-0 z-50 border-b border-white/5 bg-[#111a14]/90 backdrop-blur-md px-5 py-4">
         <div className="mx-auto flex max-w-7xl items-center justify-between">
           <div className="flex items-center gap-2">
-            <Logo />
-            <Brand />
+            <BrandLink />
           </div>
           <nav className="hidden items-center gap-6 text-sm font-semibold md:flex">
             <NavLink href="#how-it-works">How It Works</NavLink>
@@ -892,8 +891,7 @@ export default function EntryPage() {
         <div className="mx-auto grid max-w-7xl gap-8 text-sm md:grid-cols-4">
           <div>
             <div className="flex items-center gap-2">
-              <Logo />
-              <Brand />
+              <BrandLink />
             </div>
             <p className="mt-3 text-gray-500">
               One subscription. Multiple washes.
