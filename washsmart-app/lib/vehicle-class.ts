@@ -71,6 +71,7 @@ export function largestVehicleClass(
  * while Evoque/Velar tokens below keep those crossovers in 'suv'
  * (the phrase check excludes labels carrying an SUV token). */
 const LARGE_PHRASES = [
+  "santa fe",
   "g-wagon",
   "g wagon",
   "g-class",
@@ -90,17 +91,18 @@ const LARGE_TOKENS = new Set([
   "gls", "x7", "q7", "discovery", "defender", "durango", "cx-9", "cx9",
   "landcruiser", "touareg", "xc90", "q8", "qx60", "mdx", "cx-90",
   "cx90", "5008", "staria", "coaster", "g63", "g65", "g500", "g550",
+  "sorento",
 ]);
 
 const SUV_PHRASES = [
-  "santa fe", "x-trail", "grand cherokee", "corolla cross",
+  "x-trail", "grand cherokee", "corolla cross",
   "eclipse cross", "grand vitara", "mg zs", "mg hs",
 ];
 
 const SUV_TOKENS = new Set([
   "rav4", "cr-v", "crv", "hr-v", "hrv", "venza", "evoque", "velar",
   "x1", "x3", "x5", "x6", "gla", "glb", "glc", "gle", "q3", "q5",
-  "tucson", "sportage", "sorento", "seltos", "creta", "escape",
+  "tucson", "sportage", "seltos", "creta", "escape",
   "edge", "murano", "rogue", "xterra", "forester", "outback",
   "crosstrek", "cx-3", "cx-30", "cx-5", "cx-50", "outlander",
   "wrangler", "cherokee", "compass", "equinox", "nx", "rx", "ux", "rz",
@@ -108,7 +110,7 @@ const SUV_TOKENS = new Set([
   "chr", "qashqai", "juke", "asx", "tiguan", "xc60", "macan",
   "cayenne", "x2", "x4", "kona", "tiggo", "h6", "jolion", "coolray",
   "atto", "territory", "rush", "vitara", "zr-v", "zrv", "rdx",
-  "3008", "duster", "jimny",
+  "3008", "duster", "jimny", "xpander", "avanza",
 ]);
 
 const COMPACT_TOKENS = new Set([
@@ -117,6 +119,7 @@ const COMPACT_TOKENS = new Set([
   "kwid", "celerio", "swift", "baleno", "polo", "golf", "fiesta",
   "aygo", "twingo", "sandero", "logan", "demio", "mazda2", "note",
   "march", "aveo", "sonic", "corsa", "clio", "208", "308",
+  "sonet", "venue", "raize", "2008",
 ]);
 
 export function classifyVehicleLabel(label: string): VehicleClass {
@@ -136,6 +139,9 @@ export function classifyVehicleLabel(label: string): VehicleClass {
   // "Range Rover Evoque/Velar" are crossovers, not full-size.
   const suvToken = has(SUV_TOKENS);
   if (has(LARGE_TOKENS)) return "large";
+  // Grand Cherokee L is the 7-seat Large; plain Grand Cherokee is SUV.
+  // Checked before the SUV-token exclusion below ('cherokee' token).
+  if (s.includes("grand cherokee l")) return "large";
   if (!suvToken && LARGE_PHRASES.some((p) => s.includes(p))) return "large";
   if (has(COMPACT_TOKENS)) return "compact";
   if (suvToken || SUV_PHRASES.some((p) => s.includes(p))) return "suv";

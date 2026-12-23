@@ -11,10 +11,7 @@ import { useRouter } from "next/navigation";
 import { Brand, IconChip, Logo, Reveal } from "@/components/ui";
 import { getPlans, isCategoryPricingActive } from "@/lib/db/store";
 import { PROMO_NOTE, PROMO_NOTE_CATEGORY, standardAmount } from "@/lib/promo";
-import {
-  CATEGORY_PER_WASH,
-  planPriceForCategory,
-} from "@/lib/category-pricing";
+import { CATEGORY_PER_WASH } from "@/lib/category-pricing";
 import {
   VEHICLE_CLASSES,
   VEHICLE_CLASS_LABEL,
@@ -304,7 +301,7 @@ export default function EntryPage() {
                 href="#plans"
                 className="inline-block rounded-full bg-[#20a957] px-8 py-4 text-lg font-semibold tracking-wide text-white shadow-lg shadow-[#20a957]/25 transition-all duration-200 hover:bg-[#1a8a47] hover:shadow-xl hover:shadow-[#20a957]/30 active:scale-[0.98]"
               >
-                See Plans — From {categoryActive ? "₦8,000" : "₦10,000"} &rarr;
+                See Plans — From ₦10,000 &rarr;
               </Link>
               <Link
                 href="/app/signup"
@@ -589,7 +586,7 @@ export default function EntryPage() {
               number of your cars: 1 on Basic, 2 on Standard, 3 on Premium,
               4 on Premium Plus.
               {categoryActive
-                ? " Your price depends on your largest car category — one credit washes any car covered by your plan."
+                ? " Prices below are for Saloon cars — Compact pays less, SUV and Large pay more, set by your largest car. One credit washes any car covered by your plan."
                 : ""}
             </p>
           </Reveal>
@@ -612,27 +609,16 @@ export default function EntryPage() {
                     {p.name}
                   </p>
                   <p className="mt-2 text-4xl font-bold">
-                    {categoryActive && (
-                      <span className="align-middle text-lg font-semibold text-gray-400">
-                        from{" "}
-                      </span>
-                    )}
-                    ₦{(categoryActive
-                      ? planPriceForCategory(p, "compact")
-                      : p.amount
-                    ).toLocaleString("en-NG")}{" "}
+                    ₦{p.amount.toLocaleString("en-NG")}{" "}
                     <span className="align-middle text-lg font-semibold text-gray-500 line-through">
-                      ₦{standardAmount(
-                        categoryActive
-                          ? planPriceForCategory(p, "compact")
-                          : p.amount,
-                        p.washes
-                      ).toLocaleString("en-NG")}
+                      ₦{standardAmount(p.amount, p.washes).toLocaleString(
+                        "en-NG"
+                      )}
                     </span>
                   </p>
                   <p className="mt-1 text-sm text-gray-400">
                     per 30 days
-                    {categoryActive ? " · Compact category" : ""}
+                    {categoryActive ? " · Saloon category" : ""}
                   </p>
                   <p className="mt-2">
                     <span className="inline-block rounded-full bg-[#20a957]/15 px-3 py-1 text-xs font-bold text-[#48d87c]">
