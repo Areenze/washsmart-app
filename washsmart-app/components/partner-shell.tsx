@@ -14,7 +14,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import { BrandLink } from "@/components/ui";
 import NotificationBell from "@/components/notification-bell";
 import PullToRefresh from "@/components/pull-to-refresh";
-import FitDebug from "@/components/fit-debug";
 import {
   currentPartnerSessionContextStrict,
   markAttendantLoginMode,
@@ -133,7 +132,6 @@ export default function PartnerShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen w-full min-w-0 flex-col bg-[#0a0a0a] text-[#f2f2f2] [overflow-x:clip]">
       <PullToRefresh />
-      <FitDebug />
       <header className="border-b bg-[#151515] px-3 py-4 sm:px-5">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">

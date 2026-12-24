@@ -198,7 +198,7 @@ export async function activatePaystackPayment(opts: {
     }
     const { data: plan } = await admin
       .from("plans")
-      .select("amount,washes")
+      .select("amount,washes,car_limit")
       .eq("id", planId)
       .maybeSingle();
     if (!plan) return { ok: false, status: 400, error: "Unknown plan." };
@@ -208,6 +208,7 @@ export async function activatePaystackPayment(opts: {
     const pricing = await buyerPricing(admin, userId, {
       amount: Number((plan as any).amount),
       washes: Number((plan as any).washes),
+      carLimit: Number((plan as any).car_limit) || null,
     });
     expectedOptions = [
       {

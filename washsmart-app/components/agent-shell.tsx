@@ -7,7 +7,6 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { BrandLink } from "@/components/ui";
 import PullToRefresh from "@/components/pull-to-refresh";
-import FitDebug from "@/components/fit-debug";
 import { agentLogout, currentAgentSessionStrict } from "@/lib/db/agents";
 import type { Agent } from "@/lib/db/types";
 
@@ -60,7 +59,6 @@ export default function AgentShell({ children }: { children: ReactNode }) {
   return (
     <main className="flex min-h-screen w-full min-w-0 flex-col bg-[#0a0f0c] text-[#e9f2ec] [overflow-x:clip]">
       <PullToRefresh />
-      <FitDebug />
       <header className="border-b bg-[#111a14] px-3 py-4 sm:px-5">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <BrandLink responsive />

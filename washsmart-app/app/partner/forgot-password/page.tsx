@@ -5,27 +5,15 @@
  * email and send a reset link.
  * No service-role key needed — the reset email goes through Supabase Auth. */
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { BrandLink } from "@/components/ui";
-import { listApprovedPartners } from "@/lib/db/store";
-import type { Partner } from "@/lib/db/types";
 
 export default function PartnerForgotPassword() {
   const [identifier, setIdentifier] = useState("");
   const [phase, setPhase] = useState<"form" | "sending" | "sent">("form");
   const [error, setError] = useState<string | null>(null);
-  const [partners, setPartners] = useState<Partner[]>([]);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        setPartners(await listApprovedPartners());
-      } catch {
-        /* non-fatal */
-      }
-    })();
-  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -132,38 +120,6 @@ export default function PartnerForgotPassword() {
             </form>
           )}
 
-          {partners.length > 0 && phase !== "sent" && (
-            <div className="mt-6 rounded-3xl border-2 border-dashed border-[#ffffff]/30 bg-[#ffffff]/10 p-6">
-              <p className="text-sm font-bold text-[#ffffff]">
-                🔑 Approved partners — tap to fill your Partner ID
-              </p>
-              <div className="mt-4 space-y-2">
-                {partners.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => {
-                      setIdentifier(p.partnerId);
-                      setError(null);
-                    }}
-                    className="w-full rounded-2xl bg-[#151515] p-4 text-left shadow-sm hover:border hover:border-[#ffffff]"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="truncate font-bold">{p.name}</p>
-                        <p className="mt-0.5 font-mono text-xs text-gray-400">
-                          ID: {p.partnerId}
-                        </p>
-                      </div>
-                      <span className="shrink-0 text-xs font-bold text-[#ffffff]">
-                        Fill →
-                      </span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </section>
     </main>

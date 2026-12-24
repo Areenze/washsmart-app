@@ -1768,13 +1768,18 @@ export async function isIntegrityLocksActive(): Promise<boolean> {
 }
 
 /**
- * Category a new purchase prices at: the largest registered car
- * (pending cars included — renewing activates them), saloon when no
- * car is registered yet.
+ * Category a new purchase prices at: the largest COVERED car under
+ * the plan being bought (first `carLimit` registered cars, audit
+ * 2026-12-24 item 8 — mirrors buyerPricing server-side), saloon when
+ * no car is registered yet. No cap → largest registered.
  */
-export async function getPurchaseCategory(): Promise<VehicleClass> {
+export async function getPurchaseCategory(
+  carLimit?: number | null
+): Promise<VehicleClass> {
   const vehicles = await getVehicles().catch(() => [] as Vehicle[]);
-  return largestVehicleClass(vehicles.map((v) => v.bodyClass)) ?? "saloon";
+  const covered =
+    carLimit != null && carLimit > 0 ? vehicles.slice(0, carLimit) : vehicles;
+  return largestVehicleClass(covered.map((v) => v.bodyClass)) ?? "saloon";
 }
 
 export interface PlanQuote {
@@ -1808,7 +1813,7 @@ export async function getPlanQuote(plan: Plan): Promise<PlanQuote> {
       total: plan.amount,
     };
   }
-  const category = await getPurchaseCategory();
+  const category = await getPurchaseCategory(plan.carLimit);
   const price = planPriceForCategory(plan, category);
   // Rollover source: the live paid pack, or an expired pack still
   // inside its grace window with credits left (migration_031/037).
@@ -2250,6 +2255,17 @@ export async function redeemWashByCode(
   if (!error && (!data || data.length === 0)) {
     // Subscription lapsed: the RPC voided the pack and returned no rows.
     return { ok: false, reason: "inactive-subscription" };
+  }
+  if (!error && data?.[0] && !data[0].wash_id) {
+    // migration_061 sentinel: invalid/used code returns normally
+    // (wash_id null, washes_remaining -1 invalid / -2 already used)
+    // so the failed-attempt log commits and the lockout can trip —
+    // raising rolled the log back. Pre-061 the RPC still raises and
+    // the error mapping below handles it.
+    return {
+      ok: false,
+      reason: data[0].washes_remaining === -2 ? "already-used" : "bad-code",
+    };
   }
   if (error || !data || data.length === 0) {
     const msg = error?.message ?? "";

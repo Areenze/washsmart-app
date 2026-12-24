@@ -40,10 +40,24 @@ const EXEMPT_PAGES = [
   // QR to washsmart.ng/join, so it must reach the application while
   // the subscriber gate is still down.
   "/join",
+  // Legal pages must be readable during partner application and from
+  // the holding page footer (audit 2026-12-24, item 7).
+  "/terms",
+  "/privacy",
+  // Service-worker offline fallback (item 5): must resolve on the
+  // gated apex and both role doors, never rewrite to a door segment.
+  "/offline",
 ];
 
+// Pages that must resolve as themselves on the role doors too
+// (audit 2026-12-24, items 5-7): the partner application, legal
+// pages and the offline fallback — never rewritten into the door
+// segment (/partner/join 404'd). Deliberately NOT /partner or
+// /agent: the doors stay separate.
+const DOOR_EXEMPT_PAGES = ["/join", "/terms", "/privacy", "/offline"];
+
 // Static asset prefixes the holding page (or auth pages) may need.
-const EXEMPT_PREFIXES = ["/_next/", "/icons/", "/brand/"];
+const EXEMPT_PREFIXES = ["/_next/", "/icons/", "/brand/", "/images/"];
 
 const EXEMPT_EXACT = new Set([
   "/favicon.ico",
@@ -53,6 +67,7 @@ const EXEMPT_EXACT = new Set([
   "/manifest-agent.json",
   "/sw.js",
   "/robots.txt",
+  "/sitemap.xml",
 ]);
 
 export function proxy(req: NextRequest) {
@@ -73,6 +88,9 @@ export function proxy(req: NextRequest) {
       EXEMPT_EXACT.has(pathname) ||
       EXEMPT_PREFIXES.some((p) => pathname.startsWith(p)) ||
       pathname.startsWith("/api/") ||
+      DOOR_EXEMPT_PAGES.some(
+        (p) => pathname === p || pathname.startsWith(p + "/")
+      ) ||
       pathname === doorBase ||
       pathname.startsWith(doorBase + "/")
     )

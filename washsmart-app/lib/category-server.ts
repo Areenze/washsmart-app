@@ -27,7 +27,9 @@ import {
 
 export interface BuyerPricing {
   active: boolean;
-  /** Largest registered category (pending cars included). */
+  /** Largest COVERED category under the plan being bought (first
+   * carLimit registered cars, audit 2026-12-24 item 8) — an over-cap
+   * car that cannot wash on the plan must not inflate its price. */
   category: VehicleClass;
   /** Plan price at that category (saloon anchor when inactive). */
   price: number;
@@ -87,10 +89,17 @@ async function rolloverSource(
   return old as LivePack;
 }
 
+const PLAN_CAR_LIMIT_FALLBACK: Record<string, number> = {
+  basic: 1,
+  standard: 2,
+  premium: 3,
+  premium_plus: 4,
+};
+
 export async function buyerPricing(
   admin: any,
   userId: string,
-  plan: { amount: number; washes: number }
+  plan: { amount: number; washes: number; carLimit?: number | null }
 ): Promise<BuyerPricing> {
   const active = await categoryPricingActive(admin);
   if (!active) {
@@ -106,10 +115,18 @@ export async function buyerPricing(
     .from("vehicles")
     .select("body_class")
     .eq("owner_id", userId)
-    .is("removed_at", null);
+    .is("removed_at", null)
+    .order("created_at", { ascending: true })
+    .order("id", { ascending: true });
+  // Covered set = first carLimit cars in registration order — the
+  // same computed set vehicle_covered() enforces at redeem
+  // (migration_058). No cap supplied → legacy largest-registered.
+  const cap =
+    plan.carLimit != null && plan.carLimit > 0 ? plan.carLimit : null;
+  const covered = cap ? ((vehicles ?? []) as any[]).slice(0, cap) : (vehicles ?? []);
   const category =
     largestVehicleClass(
-      ((vehicles ?? []) as any[]).map((v) =>
+      (covered as any[]).map((v) =>
         isVehicleClass(v.body_class) ? v.body_class : null
       )
     ) ?? "saloon";
@@ -170,6 +187,37 @@ export async function vehicleTopupQuote(
       status: 409,
       error: "No active plan — this car activates when you next subscribe.",
     };
+  }
+  // Item 8: a top-up cannot activate a car outside the plan's
+  // car-cap — it would still refuse at redeem. Refuse the quote
+  // before any money moves.
+  const { data: planRow } = await admin
+    .from("plans")
+    .select("car_limit")
+    .eq("id", pack.plan_id)
+    .maybeSingle();
+  const cap =
+    Number(planRow?.car_limit) > 0
+      ? Number(planRow.car_limit)
+      : (PLAN_CAR_LIMIT_FALLBACK[pack.plan_id] ?? null);
+  if (cap != null) {
+    const { data: fleet } = await admin
+      .from("vehicles")
+      .select("id")
+      .eq("owner_id", userId)
+      .is("removed_at", null)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true });
+    const position = ((fleet ?? []) as any[]).findIndex(
+      (v) => v.id === vehicleId
+    );
+    if (position >= cap) {
+      return {
+        ok: false,
+        status: 409,
+        error: `This car is outside your plan's ${cap}-car limit, so a top-up can't activate it. Upgrade your plan or remove an earlier car first.`,
+      };
+    }
   }
   const from: VehicleClass = isVehicleClass(pack.priced_category)
     ? pack.priced_category

@@ -13,11 +13,12 @@
  * which an attendant's auth user never satisfies, and the redeem RPCs
  * stamp every wash with the attendant who scanned it.
  *
- * Brute-force guard (m-35): the primary lockout is per IP + partner
- * (10 failures / 15 min), so one attacker cannot lock a whole shop's
- * attendants out — Partner IDs are sequential and printed on signage.
- * A higher per-partner ceiling in staff_login_attempts (service-role
- * only) remains as a distributed-guessing backstop. The per-IP log is
+ * Brute-force guard (m-35, tightened audit 2026-12-24 item 13):
+ * 10 failures / 15 min per IP + partner AND 10 / 15 min per partner
+ * overall (was 50 — 4,800 guesses/day against a 4-digit PIN space),
+ * plus a progressive response delay on each failure so guessing is
+ * slow even below the ceilings. Legitimate attendants type one PIN;
+ * the delay only bites after repeated failures from one connection.
  * in-memory/per-instance (same pattern as lib/bank-guard); a durable
  * ip column on staff_login_attempts would make it exact. The error
  * is deliberately generic — it never says whether the partner or the
@@ -28,7 +29,7 @@ import { adminClient } from "@/lib/supabase-admin";
 import { isValidPin, verifyPin } from "@/lib/staff-pin";
 
 const MAX_ATTEMPTS_PER_IP = 10;
-const MAX_ATTEMPTS_PER_PARTNER = 50;
+const MAX_ATTEMPTS_PER_PARTNER = 10;
 const WINDOW_MINUTES = 15;
 
 /* Per-IP failure log (m-35), keyed `${ip}|${partnerId}`. */
@@ -127,6 +128,12 @@ export async function POST(request: Request) {
       await admin
         .from("staff_login_attempts")
         .insert({ partner_id: partner.id });
+      // Progressive delay (item 13): 200ms doubling per failure from
+      // this connection, capped at 3s — invisible to a typo, costly
+      // to a guessing loop.
+      const failures = ipFailureCount(ipKey);
+      const delayMs = Math.min(3000, 200 * 2 ** Math.min(failures - 1, 4));
+      await new Promise((r) => setTimeout(r, delayMs));
       return genericFail();
     }
     ipFailures.delete(ipKey);

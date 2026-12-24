@@ -64,13 +64,14 @@ export async function POST(request: Request) {
   // buyer's category like real ones (rollover top-up waived — demo).
   const { data: plan } = await admin
     .from("plans")
-    .select("amount,washes")
+    .select("amount,washes,car_limit")
     .eq("id", planId)
     .maybeSingle();
   if (plan) {
     const pricing = await buyerPricing(admin, auth.userId, {
       amount: Number(plan.amount),
       washes: Number(plan.washes),
+      carLimit: Number((plan as any).car_limit) || null,
     });
     if (pricing.active) {
       mintArgs.p_category = pricing.category;

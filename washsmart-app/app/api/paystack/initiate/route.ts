@@ -132,7 +132,7 @@ export async function POST(request: Request) {
 
   const { data: plan } = await sb
     .from("plans")
-    .select("id,name,amount,washes")
+    .select("id,name,amount,washes,car_limit")
     .eq("id", planId)
     .maybeSingle();
   if (!plan) {
@@ -143,6 +143,7 @@ export async function POST(request: Request) {
   const pricing = await buyerPricing(admin, userId, {
     amount: Number(plan.amount),
     washes: Number(plan.washes),
+    carLimit: Number((plan as any).car_limit) || null,
   });
 
   let promo: {

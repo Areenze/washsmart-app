@@ -134,7 +134,7 @@ export async function POST(request: Request) {
   if (agentCode) {
     const { data: agent } = await admin
       .from("agents")
-      .select("code")
+      .select("code,email,phone")
       .eq("code", agentCode)
       .maybeSingle();
     if (!agent) {
@@ -143,6 +143,26 @@ export async function POST(request: Request) {
           ok: false,
           error:
             "That agent code isn't recognised. Check the code with your agent, or clear the field and continue without it.",
+        },
+        { status: 400 }
+      );
+    }
+    // Self-attribution block (audit 2026-12-24, item 12): an agent
+    // cannot earn commission on their own application. Email compared
+    // case-insensitively; phone (and WhatsApp) normalised, so
+    // 0803… = +234803… still matches.
+    const agentEmail = str((agent as any).email).toLowerCase();
+    const agentPhone = normalizePhone(str((agent as any).phone));
+    const applicantPhones = [normalizePhone(phone), whatsapp].filter(Boolean);
+    if (
+      (agentEmail && agentEmail === email.toLowerCase()) ||
+      (agentPhone && applicantPhones.includes(agentPhone))
+    ) {
+      return Response.json(
+        {
+          ok: false,
+          error:
+            "That agent code can't be used on your own application. Clear the agent code field and continue without it.",
         },
         { status: 400 }
       );

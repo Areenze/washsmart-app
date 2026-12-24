@@ -12,16 +12,13 @@ import { BrandLink } from "@/components/ui";
 import PartnerInstallPrompt from "@/components/partner-install-prompt";
 import {
   currentPartnerSession,
-  listApprovedPartners,
   partnerLogin,
   staffLogin,
   takeLoginModeHint,
 } from "@/lib/db/store";
-import type { Partner } from "@/lib/db/types";
 
 export default function PartnerLogin() {
   const router = useRouter();
-  const [partners, setPartners] = useState<Partner[]>([]);
   const [mode, setMode] = useState<"owner" | "attendant">("owner");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -38,14 +35,8 @@ export default function PartnerLogin() {
       }
       // Arriving via "Switch attendant" opens the Attendant tab directly.
       if (takeLoginModeHint() === "attendant") setMode("attendant");
-      setPartners(await listApprovedPartners());
     })();
   }, [router]);
-
-  const fill = (p: Partner) => {
-    setIdentifier(p.partnerId);
-    setError(null);
-  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,7 +143,7 @@ export default function PartnerLogin() {
           <p className="mt-1 text-xs text-gray-500">
             {mode === "owner"
               ? "Your Partner ID was issued when your application was approved — or use the email or phone number on your account."
-              : "The car wash's Partner ID — tap your car wash below to fill it in."}
+              : "The car wash's Partner ID — ask your owner if you don't know it."}
           </p>
 
           {mode === "owner" ? (
@@ -232,50 +223,25 @@ export default function PartnerLogin() {
           <PartnerInstallPrompt />
         </div>
 
-        <div className="mt-6 rounded-3xl border-2 border-dashed border-[#ffffff]/30 bg-[#ffffff]/10 p-6">
-          <p className="text-sm font-bold text-[#ffffff]">
-            🔑 Approved partners — tap to fill your Partner ID
-          </p>
-          <p className="mt-1 text-xs text-gray-400">
-            {mode === "owner" ? (
-              <>
-                Your password was issued privately when your application was
-                approved.{" "}
-                <Link
-                  href="/partner/forgot-password"
-                  className="font-bold text-[#ffffff]"
-                >
-                  Reset it here
-                </Link>{" "}
-                if you need a new one.
-              </>
-            ) : (
-              "Your PIN was given to you by the car wash owner. Ask them to reset it if you have forgotten it."
-            )}
-          </p>
-          <div className="mt-4 space-y-2">
-            {partners.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => fill(p)}
-                className="w-full rounded-2xl bg-[#151515] p-4 text-left shadow-sm hover:border hover:border-[#ffffff]"
+        {/* Audit 2026-12-24 (item 19): no public partner list here —
+            it enumerated partners + Partner IDs to anyone. */}
+        <p className="mt-6 text-center text-xs text-gray-400">
+          {mode === "owner" ? (
+            <>
+              Your password was issued privately when your application was
+              approved.{" "}
+              <Link
+                href="/partner/forgot-password"
+                className="font-bold text-[#ffffff]"
               >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate font-bold">{p.name}</p>
-                    <p className="mt-0.5 font-mono text-xs text-gray-400">
-                      ID: {p.partnerId}
-                    </p>
-                  </div>
-                  <span className="shrink-0 text-xs font-bold text-[#ffffff]">
-                    Fill →
-                  </span>
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
+                Reset it here
+              </Link>{" "}
+              if you need a new one.
+            </>
+          ) : (
+            "Your PIN was given to you by the car wash owner. Ask them to reset it if you have forgotten it."
+          )}
+        </p>
 
         <p className="mt-6 text-center text-xs text-gray-500">
           Not a partner yet?{" "}

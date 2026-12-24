@@ -266,7 +266,7 @@ function CheckoutInner() {
             </div>
             {quote?.active && (
               <p className="mt-2 text-xs text-gray-400">
-                Priced for your largest registered car category (
+                Priced for your largest covered car category (
                 {VEHICLE_CLASS_LABEL[quote.category]}). One credit washes
                 any car covered by your plan.
               </p>
