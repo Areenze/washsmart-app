@@ -43,7 +43,7 @@ const EXEMPT_PAGES = [
 ];
 
 // Static asset prefixes the holding page (or auth pages) may need.
-const EXEMPT_PREFIXES = ["/_next/", "/icons/"];
+const EXEMPT_PREFIXES = ["/_next/", "/icons/", "/brand/"];
 
 const EXEMPT_EXACT = new Set([
   "/favicon.ico",
