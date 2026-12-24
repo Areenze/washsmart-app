@@ -63,7 +63,7 @@ export default function AgentShell({ children }: { children: ReactNode }) {
       <FitDebug />
       <header className="border-b bg-[#111a14] px-3 py-4 sm:px-5">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <BrandLink responsive />
+          <BrandLink responsive dark />
           <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
             {/* The code chip hides on phones: logo + wordmark + chip + Log
              * out cannot all fit ~320px, and the dashboard body already
