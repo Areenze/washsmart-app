@@ -39,13 +39,15 @@ const orgJsonLd = {
 };
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://washsmart.ng"),
+  alternates: { canonical: "/" },
   title: "WashSMART — One Subscription. Multiple Washes.",
   description:
     "Subscribe to WashSMART and get wash credits redeemable at approved car-wash partners across Lagos. One subscription. Multiple washes. No cash at the wash center.",
   keywords: [
     "car wash subscription Lagos",
     "car wash Lagos",
-    "car wash membership Lagos",
+    "car wash subscribers Lagos",
     "mobile car wash Lagos",
     "car detailing Lagos",
   ],
@@ -64,7 +66,7 @@ export const metadata: Metadata = {
     title: "WashSMART — One Subscription. Multiple Washes.",
     description:
       "Subscribe. Get credits. Get washed. Wash credits redeemable at approved car-wash partners across Lagos.",
-    images: [{ url: "/images/hero-1.jpg", width: 1200, height: 630 }],
+    images: [{ url: "/images/hero-1.jpg", width: 2048, height: 1152 }],
   },
   twitter: {
     card: "summary_large_image",

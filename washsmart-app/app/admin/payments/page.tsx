@@ -6,10 +6,17 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { EmptyState } from "@/components/ui";
 import { fmtDate } from "@/lib/db/store";
-import { adminListPayments, ngn, type AdminPaymentRow } from "@/lib/db/admin";
+import {
+  adminListPaymentFlags,
+  adminListPayments,
+  ngn,
+  type AdminPaymentFlagRow,
+  type AdminPaymentRow,
+} from "@/lib/db/admin";
 
 export default function AdminPaymentsPage() {
   const [rows, setRows] = useState<AdminPaymentRow[]>([]);
+  const [flags, setFlags] = useState<AdminPaymentFlagRow[]>([]);
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -17,6 +24,7 @@ export default function AdminPaymentsPage() {
     setLoading(true);
     try {
       setRows(await adminListPayments(q, 150));
+      setFlags(await adminListPaymentFlags());
     } finally {
       setLoading(false);
     }
@@ -56,6 +64,29 @@ export default function AdminPaymentsPage() {
           </button>
         </form>
       </div>
+
+      {flags.length > 0 && (
+        <div className="mt-6 rounded-3xl border border-red-500/30 bg-red-500/10 p-5">
+          <h2 className="font-bold text-red-300">
+            ⚠️ Payment issues needing action ({flags.length})
+          </h2>
+          <ul className="mt-3 space-y-2 text-sm">
+            {flags.map((f) => (
+              <li key={f.id} className="flex flex-wrap gap-x-3 gap-y-1">
+                <span className="font-bold uppercase tracking-wide text-red-300">
+                  {f.kind.replace(/_/g, " ")}
+                </span>
+                {f.amount !== null && <span>{ngn(f.amount)}</span>}
+                <span className="font-mono text-xs text-gray-400">
+                  {f.reference}
+                </span>
+                <span className="text-gray-300">{f.reason}</span>
+                <span className="text-gray-500">{fmtDate(f.createdAt)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {loading ? (
         <p className="mt-6 text-gray-400">Loading…</p>

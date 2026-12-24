@@ -709,6 +709,40 @@ export interface AdminPaymentRow {
   subscriberId: string;
 }
 
+export interface AdminPaymentFlagRow {
+  id: string;
+  reference: string;
+  kind: string;
+  amount: number | null;
+  reason: string;
+  status: string;
+  createdAt: string;
+}
+
+/** Open payment issue flags (migration_062): refund-due, refunds,
+ * disputes. Fail-soft to [] before the migration runs. */
+export async function adminListPaymentFlags(): Promise<
+  AdminPaymentFlagRow[]
+> {
+  const db = getSupabase();
+  const { data, error } = await db
+    .from("payment_flags")
+    .select("id,reference,kind,amount,reason,status,created_at")
+    .eq("status", "open")
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) return [];
+  return ((data ?? []) as any[]).map((x) => ({
+    id: x.id,
+    reference: x.reference,
+    kind: x.kind,
+    amount: x.amount,
+    reason: x.reason,
+    status: x.status,
+    createdAt: x.created_at,
+  }));
+}
+
 export async function adminListPayments(
   q: string,
   limit = 100

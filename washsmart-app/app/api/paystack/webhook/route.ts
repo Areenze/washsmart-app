@@ -6,15 +6,35 @@
  *   https://washsmart-alpha.vercel.app/api/paystack/webhook
  * (The apex URL works too once the gate is lifted.)
  *
- * On charge.success we run the same activation as /api/paystack/verify
- * (lib/paystack-activate.ts) from the persisted payment intent — so a
- * subscriber who paid and closed the tab still gets their pack.
+ * Events handled (names verified against Paystack's webhook docs,
+ * 2026-12-24):
+ *  - charge.success: same activation as /api/paystack/verify
+ *    (lib/paystack-activate.ts) from the persisted payment intent —
+ *    a subscriber who paid and closed the tab still gets their pack.
+ *  - refund.processed: record a payment flag + freeze the pack
+ *    (migration_062) so refunded credits cannot be washed.
+ *  - charge.dispute.create / .remind: flag + freeze pre-settlement.
+ *  - charge.dispute.resolve: flag + unfreeze (unless refunded).
+ * Flags are idempotent per (kind, reference), so replays are safe.
+ *
  * Signature: HMAC-SHA512 of the raw body with the Paystack secret key,
  * compared in constant time. Anything else is rejected.
  */
 
 import { createHmac, timingSafeEqual } from "crypto";
 import { activatePaystackPayment } from "@/lib/paystack-activate";
+import { adminClient } from "@/lib/supabase-admin";
+import {
+  recordPaymentFlag,
+  type PaymentFlagKind,
+} from "@/lib/payment-flags";
+
+const FLAG_EVENTS: Record<string, PaymentFlagKind> = {
+  "refund.processed": "refund_processed",
+  "charge.dispute.create": "dispute_open",
+  "charge.dispute.remind": "dispute_open",
+  "charge.dispute.resolve": "dispute_resolved",
+};
 
 export async function POST(request: Request) {
   const secret = process.env.PAYSTACK_SECRET_KEY;
@@ -29,27 +49,70 @@ export async function POST(request: Request) {
     return new Response("invalid signature", { status: 401 });
   }
 
-  let payload: { event?: string; data?: { reference?: string } };
+  let payload: { event?: string; data?: Record<string, any> };
   try {
     payload = JSON.parse(raw);
   } catch {
     return new Response("invalid payload", { status: 400 });
   }
 
-  if (payload.event === "charge.success" && payload.data?.reference) {
+  const event = payload.event ?? "";
+  const data = payload.data ?? {};
+
+  if (event === "charge.success" && data.reference) {
     const result = await activatePaystackPayment({
-      reference: payload.data.reference,
+      reference: data.reference,
     });
     // Log failures for reconciliation, but still 200: Paystack retries
     // webhooks on non-200, and activation is idempotent — a retry is
-    // safe and desirable. Persistent failures surface in these logs.
+    // safe and desirable. Persistent failures surface in these logs
+    // and, since migration_062, as refund-due flags in admin.
     if (!result.ok) {
       console.error("paystack webhook: activation not completed", {
-        reference: payload.data.reference,
+        reference: data.reference,
         status: result.status,
         error: result.error,
       });
     }
+    return new Response("ok", { status: 200 });
   }
+
+  const flagKind = FLAG_EVENTS[event];
+  if (flagKind) {
+    // Refund/dispute payloads nest the original transaction; fall
+    // back to top-level reference fields across payload versions.
+    const reference =
+      data.transaction?.reference ??
+      data.reference ??
+      data.transaction_reference ??
+      null;
+    if (!reference) {
+      console.error("paystack webhook: flag event without reference", {
+        event,
+      });
+      return new Response("ok", { status: 200 });
+    }
+    const admin = adminClient();
+    if (!admin) {
+      console.error("paystack webhook: service role not configured");
+      return new Response("not configured", { status: 500 });
+    }
+    const amountKobo = Number(
+      data.amount ?? data.transaction?.amount ?? NaN
+    );
+    const recorded = await recordPaymentFlag(admin, {
+      reference: String(reference),
+      kind: flagKind,
+      amount: Number.isFinite(amountKobo)
+        ? Math.round(amountKobo / 100)
+        : null,
+      reason: String(data.reason ?? data.status ?? event),
+    });
+    // Non-200 makes Paystack redeliver (72-hour window) — desirable
+    // if migration_062 has not run yet or the DB blipped. Recording
+    // is idempotent, so redelivery never duplicates the flag.
+    if (!recorded) return new Response("flag failed", { status: 500 });
+  }
+
   return new Response("ok", { status: 200 });
 }

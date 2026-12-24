@@ -57,7 +57,17 @@ const PUBLIC_PARTNER_PATHS = [
 ];
 
 export default function PartnerShell({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
+  const rawPathname = usePathname();
+  // Role door (partner.washsmart.ng): the browser path is short
+  // ("/", "/dashboard", …) while proxy.ts rewrites into /partner/*.
+  // Normalise so public-page and tab checks work on both hosts —
+  // without this the shell header rendered above the login page.
+  const pathname =
+    rawPathname === "/"
+      ? "/partner"
+      : rawPathname.startsWith("/partner")
+        ? rawPathname
+        : `/partner${rawPathname}`;
   const router = useRouter();
   const [ctx, setCtx] = useState<PartnerSessionContext | null | undefined>(
     undefined
@@ -100,6 +110,8 @@ export default function PartnerShell({ children }: { children: ReactNode }) {
   if (PUBLIC_PARTNER_PATHS.includes(pathname)) {
     return <>{children}</>;
   }
+
+  if (ctx === null) return null; // redirecting to login
 
   if (ctx === undefined) {
     return (

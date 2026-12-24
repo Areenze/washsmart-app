@@ -31,7 +31,12 @@ import {
   releasePromoClaim,
 } from "@/lib/promo-claim";
 import { categoryPricingActive, promoDiscountFor } from "@/lib/category-pricing";
-import { isVehicleClass, type VehicleClass } from "@/lib/vehicle-class";
+import {
+  isVehicleClass,
+  VEHICLE_CLASS_RANK,
+  type VehicleClass,
+} from "@/lib/vehicle-class";
+import { recordPaymentFlag } from "@/lib/payment-flags";
 
 export interface ActivateResult {
   ok: boolean;
@@ -263,8 +268,20 @@ export async function activatePaystackPayment(opts: {
     }
   }
 
+  // Paid-but-not-activated must never strand silently (audit item
+  // 10): every refusal below this point records a refund-due flag
+  // visible in admin, with reason + reference (migration_062).
+  const flagRefundDue = (reason: string, amount?: number) =>
+    recordPaymentFlag(admin, {
+      reference,
+      kind: "refund_due",
+      amount: amount ?? Math.round(Number(tx.amount ?? 0) / 100),
+      reason,
+    });
+
   // ---- buyer binding (P-M1) ----
   if (metaPlan && planId && metaPlan !== planId) {
+    await flagRefundDue("Paid plan does not match payment metadata");
     return { ok: false, status: 402, error: "Payment was made for a different plan." };
   }
   const { data: owner } = await admin
@@ -276,6 +293,7 @@ export async function activatePaystackPayment(opts: {
   const paidEmail = String(tx.customer?.email ?? "").toLowerCase();
   if (!ownerEmail || !paidEmail || ownerEmail !== paidEmail) {
     console.error("paystack activate: buyer email mismatch", { reference });
+    await flagRefundDue("Payment email does not match account email");
     return {
       ok: false,
       status: 403,
@@ -286,6 +304,9 @@ export async function activatePaystackPayment(opts: {
   // ---- amount guard (B2) ----
   const matched = expectedOptions.find((o) => o.kobo === Number(tx.amount));
   if (tx.currency !== "NGN" || !matched) {
+    await flagRefundDue(
+      `Paid amount/currency does not match plan (${tx.currency ?? "?"} ${tx.amount ?? "?"})`
+    );
     return { ok: false, status: 402, error: "Paid amount does not match the plan." };
   }
 
@@ -314,6 +335,7 @@ export async function activatePaystackPayment(opts: {
         (!codeRow.expires_at || new Date(codeRow.expires_at).getTime() > now);
       if (!codeLive) {
         console.error("paystack activate: stale discount refused", { reference });
+        await flagRefundDue("Promo code expired since checkout started");
         await admin
           .from("payment_intents")
           .update({ status: "failed", updated_at: new Date().toISOString() })
@@ -351,6 +373,11 @@ export async function activatePaystackPayment(opts: {
         code: (topup.error as { code?: string } | null)?.code ?? "no-sub",
         reference,
       });
+      // Includes "top-up underpaid" on recompute: Paystack took the
+      // money, activation refused — flag the full amount refund-due.
+      await flagRefundDue(
+        `Category top-up activation failed (${(topup.error as { message?: string } | null)?.message ?? "no subscription"})`
+      );
       return {
         ok: false,
         status: 500,
@@ -412,6 +439,7 @@ export async function activatePaystackPayment(opts: {
     }
     const code = (mint.error as { code?: string } | null)?.code ?? "no-sub";
     console.error("paystack activate: mint failed", { code, reference });
+    await flagRefundDue(`Pack mint failed (${code})`);
     return {
       ok: false,
       status: 500,
@@ -443,6 +471,27 @@ export async function activatePaystackPayment(opts: {
   }
   if (promoClaimed && promoId) {
     await linkPromoClaimPayment(admin, promoId, userId, reference);
+  }
+
+  // Rollover top-up shortfall: mint kept the partial top-up but the
+  // pack stayed below the paid category — flag the top-up refund-due
+  // so admin can refund or apply it manually (audit item 10).
+  if (matched.topupAmount > 0 && matched.category) {
+    const { data: minted } = await admin
+      .from("subscriptions")
+      .select("priced_category")
+      .eq("id", subId)
+      .maybeSingle();
+    const actual = (minted as any)?.priced_category;
+    if (
+      isVehicleClass(actual) &&
+      VEHICLE_CLASS_RANK[actual] < VEHICLE_CLASS_RANK[matched.category]
+    ) {
+      await flagRefundDue(
+        `Rollover top-up shortfall: paid for ${matched.category}, pack priced ${actual}`,
+        matched.topupAmount
+      );
+    }
   }
 
   // ---- notifications + welcome (best-effort) ----

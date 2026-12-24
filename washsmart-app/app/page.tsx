@@ -307,7 +307,7 @@ export default function EntryPage() {
                 href="#plans"
                 className="inline-block rounded-full bg-[#20a957] px-8 py-4 text-lg font-semibold tracking-wide text-white shadow-lg shadow-[#20a957]/25 transition-all duration-200 hover:bg-[#1a8a47] hover:shadow-xl hover:shadow-[#20a957]/30 active:scale-[0.98]"
               >
-                See Plans — From ₦10,000 &rarr;
+                See Plans — From ₦8,000 &rarr;
               </Link>
               <Link
                 href="/app/signup"
@@ -510,7 +510,7 @@ export default function EntryPage() {
           <Reveal delay={150}>
             <div className="rounded-3xl border border-white/5 bg-[#111a14] p-8">
               {[
-                ["💳", "Subscribe", "₦15,000 / 30 days"],
+                ["💳", "Subscribe", "From ₦8,000 / 30 days"],
                 ["🎟️", "Get credits", "6 wash credits"],
                 ["📱", "Show QR", "Partner scans to verify"],
                 ["🚗", "Get washed", "1 credit deducted"],

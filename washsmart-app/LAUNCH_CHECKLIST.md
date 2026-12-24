@@ -1,59 +1,87 @@
 # WashSMART — Pre-Launch Checklist
 
-Last updated: 2026-10-08. Checked items are done and verified live.
+Last updated: 2026-12-24. Supersedes the 2026-10-08 version (figures
+below are current; anything from October not repeated here is stale).
 
-## 1. Finish testing + clean the database
-- [ ] Finish E2E testing (in progress — new test rows landed 2026-10-06)
-- [ ] Refresh + execute the test-data sweep (Oct-05 list is stale after the Oct-06 E2E)
-  - Revoke `is_admin` on `higaxe5638@flakeian.com`, then delete all 17 test accounts
-  - Delete test subscriptions/payments (keep Mm's), both test partners + applications, test review, E2E ticket, E2E promo codes, location request, draft photo folders
-  - Keep: Mm's Gmail (admin), support@washsmart.ng (admin), Mm's Standard test subscription
-- [ ] Decide WS-SET-000001 (approved test settlement, ₦2,250 payable): void or delete in the sweep
+## Current pricing (live, category pricing since 2026-12-22)
+- Promo per wash — subscriber: Compact ₦2,000 / Saloon ₦2,500 /
+  SUV-Crossover ₦3,000 / Large ₦3,500.
+- Partner settlement (net, no fee deducted): ₦1,500 / ₦2,000 /
+  ₦2,500 / ₦3,000 by category, paid twice monthly. Extras session
+  ₦2,500 flat net.
+- Plans (Saloon anchor): Basic ₦10,000/4 · Standard ₦15,000/6 ·
+  Premium ₦20,000/8 · Premium Plus ₦25,000/8. Plan priced by largest
+  covered car; partner paid by car washed.
+- Standard pricing revised 2026-12-24 (reprice traction-gated,
+  promo live through at least Q1 2027): per wash Compact ₦2,000 /
+  Saloon ₦2,500 / SUV ₦3,500 / Large ₦4,000; partner rates at
+  reprice ₦1,500 / ₦2,000 / ₦2,750 / ₦3,250.
+- Field-agent commission (locked 2026-12-07): ₦5,000 activation
+  split (₦2,500 @ 60 paid verified washes/90d + ₦2,500 @ 120/9mo),
+  ₦50/wash trail 6 months, ₦30,000/partner lifetime cap. Pure
+  commission; optional ₦25k/mo activity allowance still undecided.
 
-## 2. Money: Paystack live
-- [ ] Paystack dashboard: activate the business FIRST (Settings → Your Business; legal entity Yuec Avivar Limited) — live keys only work after activation
-- [ ] Vercel → washsmart → Production env: `PAYSTACK_SECRET_KEY` (`sk_test_` → `sk_live_`) + `NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY` (`pk_test_` → `pk_live_`); redeploy. Keep test keys in Preview env. (No code change needed — verified.)
-- [ ] One real-card purchase (Basic ₦8,000, cheapest), confirm 4 washes mint; refund via Paystack dashboard if desired
+## True position
+- Real signed partners: **0** (three approved records are test data).
+  Partner onboarding + waitlist growth come before launch steps.
+- Gate up: washsmart.ng serves holding page + waitlist; /join,
+  /terms, /privacy exempt; partner./agent. subdomains are role
+  doors. Full site at washsmart-alpha.vercel.app.
+- Paystack business fully verified (2026-12-17); app still on TEST
+  keys by sequence. Supabase free tier until launch step.
+- Migrations run through 061 (2026-12-24); migration_062
+  (payment flags / refund-dispute freeze) prepared, run pending.
 
-## 3. People: partners + field agent
-- [ ] Settle Tunde's (AGT-001) bounty terms — dashboard currently promises ₦10,000 / 20 verified washes / 60 days as the deal; Mm never approved these. Lock in, change the figures, or mark "proposed"
-- [ ] Negotiate real partner payouts (brief: target ₦1,500/wash, ceiling ₦2,000)
-- [ ] Onboard real partners: applications → inspections → approvals
-- [ ] Lawyer reviews the field-agent agreement draft (`docs/field-agent-agreement.md`) before any real partner is approved under an agent code
+## Launch sequence (Mm's order)
+- [ ] Onboard real partners (applications → inspections → approvals);
+      grow + read waitlist as demand map
+- [ ] Run migration_062 in Supabase SQL Editor
+- [ ] Supabase Pro + Vercel Pro upgrades
+- [ ] Paystack test → live key swap in Vercel Production
+      (`PAYSTACK_SECRET_KEY`, `NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY`);
+      confirm partner bank name resolution works on live keys
+- [ ] One real-card purchase, confirm washes mint; refund via
+      Paystack dashboard if desired (refund webhook now flags +
+      freezes the pack — verify it fires)
+- [ ] Gate lift: `GATE_LIFTED = true` in proxy.ts + redeploy;
+      switch referral link + welcome-email dashboard URL from
+      washsmart-alpha.vercel.app to washsmart.ng (marked in code)
+- [ ] Waitlist launch email (Resend Audience/Broadcast); align
+      early-bird copy per category first
+- [ ] Production smoke test: signup → onboarding → purchase →
+      QR redeem → review; real-camera QR test on iPhone/Safari
 
-## 4. Comms: email + SMS
-- [ ] Vercel Production env: add `RESEND_API_KEY` (Resend dashboard) + redeploy — welcome emails stay silent until this exists; in-app notifications already work
-- [ ] Termii: register `WashSMART` sender ID in the Termii dashboard + fund the wallet
-- [ ] Live SMS test: https://washsmart.ng/app/verify-phone on a real phone; confirm code arrives and verifies
-- [ ] Confirm support@washsmart.ng receives mail (send a test from Gmail) + set its WashSMART password via /app/forgot-password
+## Compliance / legal (in progress, not launch-blocking per Mm)
+- [ ] NDPC registration: finish portal (Section 7 verify → pay
+      ₦10,000 max), send fee-waiver letter, get certificate →
+      resubmit Termii branded 'WashSMART' sender (currently
+      'OE Alert'); SCUML e-certificate still pending issuance
+- [ ] WashSMART trademark filing (Classes 37 + 35 first)
+- [ ] Lawyer review: Terms, Privacy, Partner Terms, field-agent
+      offer letter (all in-house drafts)
+- [ ] 2FA on Vercel / GitHub / Supabase / Paystack / Termii;
+      recheck Vercel Deployment Protection before real user data
 
-## 5. Legal + remaining decisions
-- [ ] Lawyer reviews /privacy + /terms (both marked pre-launch drafts); hand them `docs/data-protection.md`. NDPC: below the 200-subjects threshold → registration NOT required at launch; re-assess near 200 subscribers (then OHL, ₦10,000/yr)
-- [ ] Plan counts: live build is 4/6/8 washes — confirm against the 2/4/8 in the continuity brief
-- [ ] `/find-a-wash`: flip to the light theme or keep dark?
-- [ ] Push the unpushed SEO files: `app/robots.ts`, `app/sitemap.ts`, Organization JSON-LD (all prepared, type-checked, not yet deployed)
+## Known open items
+- [ ] Early-bird price lock (waitlist + first 100, 3 cycles) not yet
+      enforced in app — needed before any reprice
+- [ ] Promo "first 100 subscribers" copy softening if promo runs
+      past 100 subscribers
+- [ ] Web push not built (scope unanswered: low-credit only vs
+      + expiry)
+- [ ] Cleanup sweep parked by Mm (test partners in public
+      directory, claim corrections in old materials) — do not start
+      without his word
+- [ ] Agent payouts manual Phase 1
 
-## 6. Launch day
-- [ ] Production smoke test: signup → onboarding → purchase → QR redeem → review
-- [ ] Real-camera QR decode test on iPhone/Safari
-- [ ] Confirm notification bell + support ticket flow
-- [ ] Announce
-
-## Non-blocking / post-launch
-- [ ] washsmart.com.ng DNS: WhoGoHost support ticket (zone stuck "already taken"); Vercel side already 308s to washsmart.ng
-- [ ] Paystack webhook endpoint (HMAC) — closes the tab-closed-after-payment edge case; half-day build, post-launch
-- [ ] Consider Supabase Pro before scale
-- [ ] Native Capacitor wrappers after traction (PWA-first for now)
-
-## Done (verified live)
-- [x] washsmart.ng live with HTTPS (WhoGoHost DNS: A @ → 216.198.79.1, CNAME www → Vercel)
-- [x] Resend domain verified; Supabase Auth SMTP via smtp.resend.com:465, sender noreply@washsmart.ng
-- [x] Paystack test-mode E2E passed (purchase → verify → mint → QR redeem → double-redeem rejected)
-- [x] Partner map: keyed CARTO tiles (dark) + light tiles for subscribers; Google Maps cancelled, no key needed
-- [x] Subscriber light theme (/app/*) + homepage light; partner/admin stay dark; WashSMART W-mark favicon/PWA icons
-- [x] Automated welcome messages: subscriber (in-app + email), partner (email on approval), agent (email)
-- [x] Field-agent Phase 1+2: agent code on applications, /agent login, first agent Tunde Bakare (AGT-001) onboarded
-- [x] Termii OTP: TERMII_API_KEY in Vercel (Production + Preview); /app/verify-phone live (skippable, never traps nav)
-- [x] Security: self-mint RLS holes closed, prevent_admin_escalation trigger (migration_018)
-- [x] Vercel Deployment Protection: Standard ON (previews need login; production public)
-- [x] Legacy `*_backup_20261002` tables dropped (Mm approved 2026-10-04)
+## Done (verified)
+- [x] Category pricing + integrity locks live (car-cap, raise-only
+      category, pending activation/top-up, guest/referral caps)
+- [x] 2026-12-24 gaps audit batches 1–2 closed (money integrity,
+      doors/service worker, extras, PIN/lockout); batch 3 in flight
+- [x] Brand unified: W tile everywhere, logo clickable home;
+      Play Store / App Store "coming soon" badges live
+- [x] Attendant PIN accounts (no money data), settlement bank
+      capture, support tickets all doors
+- [x] Resend email + Termii SMS OTP live; Paystack webhook HMAC
+      activation live

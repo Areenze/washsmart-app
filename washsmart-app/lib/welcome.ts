@@ -9,6 +9,14 @@
 import { sendEmail } from "./email";
 
 const APP_URL = "https://washsmart.ng";
+/* Subscriber dashboard: while the coming-soon gate is up on
+ * washsmart.ng, /app there serves the holding page, so the welcome
+ * button points at the ungated app host (same pattern as the
+ * referral link in lib/db/store.ts). GATE-LIFT SWITCH: when
+ * GATE_LIFTED flips in proxy.ts, change this to APP_URL. Partner
+ * and agent buttons stay on APP_URL — /partner and /agent are
+ * gate-exempt. */
+const SUBSCRIBER_APP_URL = "https://washsmart-alpha.vercel.app";
 
 type Db = {
   from: (table: string) => any;
@@ -56,7 +64,7 @@ function subscriberWelcomeHtml(opts: {
 <li>At the wash, open your Wash QR on the dashboard.</li>
 <li>The partner scans it — one wash is deducted. Done.</li>
 </ol>
-${btn(`${APP_URL}/app`, "Open my dashboard")}
+${btn(`${SUBSCRIBER_APP_URL}/app`, "Open my dashboard")}
 <p style="color:#8a938d;font-size:13px;">Your plan covers the cars included in it (Basic 1, Standard 2, Premium 3, Premium Plus 4), and every wash draws from the same credit pool.</p>`);
 }
 

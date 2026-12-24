@@ -14,7 +14,16 @@ import type { Agent } from "@/lib/db/types";
 const PUBLIC_AGENT_PATHS = ["/agent", "/agent/reset-password"];
 
 export default function AgentShell({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
+  const rawPathname = usePathname();
+  // Role door (agent.washsmart.ng): browser path is short ("/",
+  // "/dashboard", …), proxy.ts rewrites into /agent/*. Normalise so
+  // the login page renders without shell chrome on both hosts.
+  const pathname =
+    rawPathname === "/"
+      ? "/agent"
+      : rawPathname.startsWith("/agent")
+        ? rawPathname
+        : `/agent${rawPathname}`;
   const router = useRouter();
   const [agent, setAgent] = useState<Agent | null | undefined>(undefined);
 

@@ -1851,9 +1851,8 @@ export function creditDaysLeft(expiresAt: string): number {
   return ms > 0 ? Math.ceil(ms / 86_400_000) : 0;
 }
 
-/* ---------------- registered emails (compat) ----------------
- * Duplicate-email blocking now reads the profiles table (email is unique).
- * registerEmail/seedDemoEmail are no-ops kept for compatibility. */
+/* ---------------- registered emails ----------------
+ * Duplicate-email blocking reads the profiles table (email is unique). */
 
 export async function isEmailRegistered(email: string): Promise<boolean> {
   // Logged-out callers can't SELECT profiles directly (RLS only exposes a
@@ -1866,17 +1865,6 @@ export async function isEmailRegistered(email: string): Promise<boolean> {
   return !!data;
 }
 
-export function registeredEmails(): string[] {
-  return [];
-}
-
-export function registerEmail(_email: string): void {
-  /* no-op: profiles are created by the auth trigger */
-}
-
-export function seedDemoEmail(): void {
-  /* no-op */
-}
 
 /** Reset the demo database (no-op against the production backend). */
 export function resetDb(): void {
