@@ -1,23 +1,53 @@
-/* Launch promo pricing (Mm, 2026-12-07): the current plan prices are
- * the PROMO price — ₦2,500 per wash. The standard price is ₦3,000 per
- * wash, so every plan's standard amount is its promo amount + ₦500
- * per wash (Premium Plus: ₦25,000 promo → ₦29,000 standard, its extras
- * premium included in both). Amounts in the plans table stay at promo
- * until Mm directs the reprice; these helpers only drive the display. */
+/* Launch promo vs standard pricing.
+ * Promo per wash (live, Mm 2026-12-22): Compact ₦2,000 · Saloon ₦2,500 ·
+ * SUV/Crossover ₦3,000 · Large ₦3,500.
+ * Standard per wash (Mm 2026-12-24): Compact ₦2,000 · Saloon ₦2,500 ·
+ * SUV/Crossover ₦3,500 · Large ₦4,000 — so promo saves ₦500/wash on
+ * SUV/Large only; Compact/Saloon promo price IS the standard price.
+ * Amounts in the plans table stay at promo until Mm directs the reprice;
+ * these helpers only drive the display. */
+
+import type { VehicleClass } from "@/lib/vehicle-class";
 
 export const PROMO_PER_WASH = 2500;
-export const STANDARD_PER_WASH = 3000;
+export const STANDARD_PER_WASH = 2500;
 
-export function standardAmount(amount: number, washes: number): number {
-  return amount + (STANDARD_PER_WASH - PROMO_PER_WASH) * washes;
+export const PROMO_PER_WASH_BY_CATEGORY: Record<VehicleClass, number> = {
+  compact: 2000,
+  saloon: 2500,
+  suv: 3000,
+  large: 3500,
+};
+
+export const STANDARD_PER_WASH_BY_CATEGORY: Record<VehicleClass, number> = {
+  compact: 2000,
+  saloon: 2500,
+  suv: 3500,
+  large: 4000,
+};
+
+/* Promo saving per wash for a category (0 for Compact/Saloon). */
+export function promoSavingPerWash(category?: VehicleClass | null): number {
+  if (!category) return 0;
+  return (
+    STANDARD_PER_WASH_BY_CATEGORY[category] -
+    PROMO_PER_WASH_BY_CATEGORY[category]
+  );
+}
+
+export function standardAmount(
+  amount: number,
+  washes: number,
+  category?: VehicleClass | null
+): number {
+  return amount + promoSavingPerWash(category) * washes;
 }
 
 export const PROMO_NOTE =
-  "🎉 Launch promo — plans start at ₦2,500 per wash instead of the standard ₦3,000, with ₦500 off every wash. Offer valid for the promo period: the first 100 subscribers, with the promo price locked for your first 3 cycles.";
+  "🎉 Launch promo — plans start at ₦2,500 per wash. Offer valid for the promo period: the first 100 subscribers, with the promo price locked for your first 3 cycles.";
 
-/* Category pricing (migration_055, Mm 2026-12-22): promo per-wash by
- * vehicle category — Compact ₦2,000 · Saloon ₦2,500 · SUV/Crossover
- * ₦3,000 · Large ₦3,500 — each ₦500/wash under its standard price.
+/* Category pricing (migration_055, Mm 2026-12-22; standard revised
+ * 2026-12-24): promo saves ₦500/wash on SUV/Large only.
  * Shown instead of PROMO_NOTE once category pricing is live. */
 export const PROMO_NOTE_CATEGORY =
-  "🎉 Launch promo — per wash: Compact ₦2,000 · Saloon ₦2,500 · SUV / Crossover ₦3,000 · Large ₦3,500, each ₦500 under the standard price. Offer valid for the promo period: the first 100 subscribers, with the promo price locked for your first 3 cycles.";
+  "🎉 Launch promo — per wash: Compact ₦2,000 · Saloon ₦2,500 · SUV / Crossover ₦3,000 · Large ₦3,500. SUV and Large are ₦500 under the standard price. Offer valid for the promo period: the first 100 subscribers, with the promo price locked for your first 3 cycles.";

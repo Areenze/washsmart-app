@@ -10,7 +10,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { IconChip, Reveal, BrandLink, StoreBadges } from "@/components/ui";
 import { getPlans, isCategoryPricingActive } from "@/lib/db/store";
-import { PROMO_NOTE, PROMO_NOTE_CATEGORY, standardAmount } from "@/lib/promo";
+import { PROMO_NOTE, PROMO_NOTE_CATEGORY, promoSavingPerWash, standardAmount } from "@/lib/promo";
 import {
   CATEGORY_PER_WASH,
   planPriceForCategory,
@@ -650,14 +650,16 @@ export default function EntryPage() {
                       ? planPriceForCategory(p, priceCategory)
                       : p.amount
                     ).toLocaleString("en-NG")}{" "}
-                    <span className="align-middle text-lg font-semibold text-gray-500 line-through">
-                      ₦{standardAmount(
-                        categoryActive
-                          ? planPriceForCategory(p, priceCategory)
-                          : p.amount,
-                        p.washes
-                      ).toLocaleString("en-NG")}
-                    </span>
+                    {categoryActive &&
+                      promoSavingPerWash(priceCategory) > 0 && (
+                        <span className="align-middle text-lg font-semibold text-gray-500 line-through">
+                          ₦{standardAmount(
+                            planPriceForCategory(p, priceCategory),
+                            p.washes,
+                            priceCategory
+                          ).toLocaleString("en-NG")}
+                        </span>
+                      )}
                   </p>
                   <p className="mt-1 text-sm text-gray-400">
                     per 30 days
@@ -665,11 +667,16 @@ export default function EntryPage() {
                       ? ` · ${VEHICLE_CLASS_LABEL[priceCategory]} category`
                       : ""}
                   </p>
-                  <p className="mt-2">
-                    <span className="inline-block rounded-full bg-[#20a957]/15 px-3 py-1 text-xs font-bold text-[#48d87c]">
-                      🎉 PROMO PRICE — SAVE ₦{(standardAmount(p.amount, p.washes) - p.amount).toLocaleString("en-NG")}
-                    </span>
-                  </p>
+                  {categoryActive &&
+                    promoSavingPerWash(priceCategory) > 0 && (
+                      <p className="mt-2">
+                        <span className="inline-block rounded-full bg-[#20a957]/15 px-3 py-1 text-xs font-bold text-[#48d87c]">
+                          🎉 PROMO PRICE — SAVE ₦{(
+                            promoSavingPerWash(priceCategory) * p.washes
+                          ).toLocaleString("en-NG")}
+                        </span>
+                      </p>
+                    )}
                   <p className="mt-4 text-2xl font-bold text-[#48d87c]">
                     {p.washes} wash{p.washes === 1 ? "" : "es"}
                   </p>

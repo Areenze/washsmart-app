@@ -25,7 +25,7 @@ import {
   type PlanQuote,
 } from "@/lib/db/store";
 import type { Plan, Vehicle } from "@/lib/db/types";
-import { standardAmount } from "@/lib/promo";
+import { promoSavingPerWash, standardAmount } from "@/lib/promo";
 import { planPriceForCategory } from "@/lib/category-pricing";
 import { VEHICLE_CLASS_LABEL } from "@/lib/vehicle-class";
 
@@ -290,9 +290,11 @@ function CheckoutInner() {
                 </span>
               </div>
             )}
-            <p className="mt-2 text-xs font-semibold text-[#48d87c]">
-              🎉 Promo price applied — standard price ₦{standardAmount(quote?.price ?? plan.amount, plan.washes).toLocaleString("en-NG")} applies after the promo period.
-            </p>
+            {quote && promoSavingPerWash(quote.category) > 0 && (
+              <p className="mt-2 text-xs font-semibold text-[#48d87c]">
+                🎉 Promo price applied — standard price ₦{standardAmount(quote.price, plan.washes, quote.category).toLocaleString("en-NG")} applies after the promo period.
+              </p>
+            )}
             {locksActive &&
               vehicles !== null &&
               vehicles.length > plan.carLimit && (
