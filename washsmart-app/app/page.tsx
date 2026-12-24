@@ -8,7 +8,7 @@
 import Link from "next/link";
 import { useEffect, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
-import { IconChip, Reveal, BrandLink, StoreBadges } from "@/components/ui";
+import { Reveal, BrandLink, StoreBadges } from "@/components/ui";
 import { getPlans, isCategoryPricingActive } from "@/lib/db/store";
 import { PROMO_NOTE, PROMO_NOTE_CATEGORY, promoSavingPerWash, standardAmount } from "@/lib/promo";
 import {
@@ -367,71 +367,7 @@ export default function EntryPage() {
         </div>
       </section>
 
-      {/* The problem */}
-      <section className="mx-auto max-w-4xl px-5 py-16 md:py-24 text-center">
-        <Reveal>
-          <p className="text-xs font-bold tracking-[0.2em] text-[#65e28e]">
-            WHY WASHSMART EXISTS
-          </p>
-          <h2 className="mt-3 text-3xl font-bold md:text-4xl">
-            Car care shouldn&rsquo;t be complicated.
-          </h2>
-        </Reveal>
-        <Reveal delay={100}>
-          <p className="mx-auto mt-6 max-w-2xl text-gray-400">
-            Today, getting your car washed means finding a reliable wash center,
-            paying every single time, dealing with inconsistent service — and
-            repeating the whole process every week.
-          </p>
-          <p className="mt-6 text-xl font-bold text-white">
-            WashSMART changes that.{" "}
-            <span className="text-[#48d87c]">
-              One subscription. Wash credits. Any approved partner.
-            </span>
-          </p>
-        </Reveal>
-      </section>
-
-      {/* Is WashSMART for me? */}
-      <section className="border-t border-white/5 bg-[#0d130f]">
-        <div className="mx-auto max-w-7xl px-5 py-16 md:py-20">
-          <Reveal>
-            <p className="text-center text-xs font-bold tracking-[0.2em] text-[#65e28e]">
-              IS WASHSMART FOR ME?
-            </p>
-            <h2 className="mt-3 text-center text-3xl font-bold md:text-4xl">
-              Built for drivers who wash regularly.
-            </h2>
-          </Reveal>
-          <div className="mx-auto mt-8 grid max-w-4xl grid-cols-2 gap-3 sm:grid-cols-3">
-            {[
-              ["🚗", "Daily commuters"],
-              ["🚕", "Ride-hailing drivers"],
-              ["👨‍👩‍👧", "Families, multiple cars"],
-              ["🏢", "Businesses & fleets"],
-              ["🚘", "Car enthusiasts"],
-              ["🧽", "Weekly wash regulars"],
-            ].map(([icon, label], i) => (
-              <Reveal key={label} delay={i * 75}>
-                <div className="flex items-center gap-3 rounded-2xl bg-[#111a14] px-5 py-4">
-                  <span className="text-2xl">{icon}</span>
-                  <span className="text-sm font-semibold">{label}</span>
-                </div>
-              </Reveal>
-            ))}
-          </div>
-          <Reveal delay={150}>
-            <p className="mx-auto mt-8 max-w-2xl text-center text-gray-400">
-              If you already pay for car washes regularly, a subscription makes
-              your routine simpler — and one subscription covers the cars on
-              your plan, from 1 car on Basic to 4 on Premium Plus, all
-              drawing from the same credit pool.
-            </p>
-          </Reveal>
-        </div>
-      </section>
-
-      {/* How it works */}
+      {/* How it works — merged: five steps + credits + routine (2026-12-24 tightening) */}
       <section id="how-it-works" className="scroll-mt-24 border-t border-white/5 bg-[#0d130f]">
         <div className="mx-auto max-w-7xl px-5 py-16 md:py-24">
           <Reveal>
@@ -485,99 +421,31 @@ export default function EntryPage() {
               </p>
             </div>
           </Reveal>
-        </div>
-      </section>
-
-      {/* Credits explainer */}
-      <section className="mx-auto max-w-7xl px-5 py-16 md:py-24">
-        <div className="grid items-center gap-10 lg:grid-cols-2">
-          <Reveal>
-            <p className="text-xs font-bold tracking-[0.2em] text-[#65e28e]">
-              WASH CREDITS
+          <Reveal delay={250}>
+            <p className="mx-auto mt-10 max-w-2xl text-center text-gray-400">
+              Your subscription becomes wash credits —{" "}
+              <span className="font-bold text-white">
+                one credit, one wash
+              </span>
+              , tracked digitally from your account. No cash exchange at the
+              wash center: just verify, redeem and wash.
             </p>
-            <h2 className="mt-3 text-3xl font-bold md:text-4xl">
-              Your subscription becomes wash credits.
-            </h2>
-            <p className="mt-4 text-gray-400">
-              Every plan comes with wash credits you redeem at participating
-              WashSMART partner locations. One credit, one wash — tracked
-              digitally from your account.
-            </p>
-            <p className="mt-4 font-bold text-white">
-              No cash exchange at the wash center. Just verify, redeem and wash.
-            </p>
-          </Reveal>
-          <Reveal delay={150}>
-            <div className="rounded-3xl border border-white/5 bg-[#111a14] p-8">
+            <div className="mx-auto mt-6 flex max-w-3xl flex-wrap justify-center gap-2">
               {[
-                ["💳", "Subscribe", "From ₦8,000 / 30 days"],
-                ["🎟️", "Get credits", "6 wash credits"],
-                ["📱", "Show QR", "Partner scans to verify"],
-                ["🚗", "Get washed", "1 credit deducted"],
-              ].map(([icon, title, body], i, arr) => (
-                <div key={title}>
-                  <div className="flex items-center gap-4">
-                    <div className="flex justify-center">
-                      <IconChip icon={icon} tone="green" />
-                    </div>
-                    <div>
-                      <p className="font-bold">{title}</p>
-                      <p className="text-sm text-gray-400">{body}</p>
-                    </div>
-                  </div>
-                  {i < arr.length - 1 && (
-                    <div aria-hidden className="ml-7 h-6 w-px bg-[#20a957]/40" />
-                  )}
-                </div>
+                "Wash credits, one subscription",
+                "Multiple partner locations",
+                "Cashless redemption",
+                "Digital wash history",
+                "Verified partner standards",
+              ].map((b) => (
+                <span
+                  key={b}
+                  className="inline-flex items-center gap-2 rounded-full bg-[#111a14] px-4 py-2 text-sm font-semibold"
+                >
+                  <span className="text-[#48d87c]">✓</span>
+                  {b}
+                </span>
               ))}
-            </div>
-          </Reveal>
-        </div>
-      </section>
-
-      {/* Value comparison */}
-      <section className="border-t border-white/5 bg-[#0d130f]">
-        <div className="mx-auto max-w-4xl px-5 py-16 md:py-24">
-          <Reveal>
-            <p className="text-center text-xs font-bold tracking-[0.2em] text-[#65e28e]">
-              THE WASHSMART DIFFERENCE
-            </p>
-            <h2 className="mt-3 text-center text-3xl font-bold md:text-4xl">
-              Turn random washes into a routine.
-            </h2>
-          </Reveal>
-          <Reveal delay={100}>
-            <div className="mt-8 overflow-x-auto rounded-3xl border border-white/5">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="bg-[#111a14] text-gray-400">
-                    <th className="px-3 py-4 font-semibold sm:px-5"></th>
-                    <th className="px-3 py-4 font-semibold sm:px-5">Pay as you go</th>
-                    <th className="bg-[#0e2a1c] px-3 py-4 font-bold text-[#48d87c] sm:px-5">
-                      WashSMART
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/5">
-                  {[
-                    ["Wash credits, one subscription", false, true],
-                    ["Wash at multiple partner locations", false, true],
-                    ["Cashless redemption", false, true],
-                    ["Digital wash history", false, true],
-                    ["Verified partner standards", false, true],
-                  ].map(([label, a, b]) => (
-                    <tr key={label as string} className="bg-[#111a14]/50">
-                      <td className="px-3 py-3.5 font-semibold sm:px-5">{label}</td>
-                      <td className="px-3 py-3.5 text-gray-600 sm:px-5">
-                        {a ? "✓" : "—"}
-                      </td>
-                      <td className="bg-[#0e2a1c]/60 px-3 py-3.5 font-bold text-[#48d87c] sm:px-5">
-                        {b ? "✓" : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
             </div>
           </Reveal>
         </div>
@@ -772,54 +640,6 @@ export default function EntryPage() {
         </div>
       </section>
 
-      {/* Trust — approved partners */}
-      <section className="mx-auto max-w-7xl px-5 py-16 md:py-24">
-        <div className="grid items-center gap-10 lg:grid-cols-2">
-          <Reveal>
-            <div className="rounded-3xl border border-[#20a957]/30 bg-[#0e2a1c] p-8 text-center">
-              <p className="inline-flex items-center gap-2 rounded-full bg-[#20a957]/15 px-5 py-2.5 font-bold text-[#48d87c]">
-                ✓ WASHSMART APPROVED PARTNER
-              </p>
-              <div className="mx-auto mt-6 grid max-w-sm grid-cols-2 gap-3 text-left">
-                {[
-                  ["📍", "Location verified"],
-                  ["⭐", "Service quality"],
-                  ["🏢", "Operating standards"],
-                  ["😊", "Customer experience"],
-                  ["📱", "Digital verification"],
-                  ["📊", "Ongoing monitoring"],
-                ].map(([icon, label]) => (
-                  <div
-                    key={label}
-                    className="flex items-center gap-2 rounded-2xl bg-[#111a14] px-4 py-3 text-sm font-semibold"
-                  >
-                    <span>{icon}</span>
-                    {label}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </Reveal>
-          <Reveal delay={150}>
-            <p className="text-xs font-bold tracking-[0.2em] text-[#65e28e]">
-              TRUSTED NETWORK
-            </p>
-            <h2 className="mt-3 text-3xl font-bold md:text-4xl">
-              Your wash. Our network.
-            </h2>
-            <p className="mt-4 text-gray-400">
-              WashSMART partners are independently operated car-wash businesses
-              that pass our approval standards — location verified, service
-              checked, and every wash digitally verified and tracked.
-            </p>
-            <p className="mt-4 text-gray-400">
-              You&rsquo;re never sent to a random car wash. Every partner in the
-              network earned the badge.
-            </p>
-          </Reveal>
-        </div>
-      </section>
-
       {/* For partners */}
       <section className="border-t border-white/5 bg-[#0d130f]">
         <div className="mx-auto max-w-4xl px-5 py-16 md:py-24 text-center">
@@ -830,8 +650,13 @@ export default function EntryPage() {
             <h2 className="mt-3 text-3xl font-bold md:text-4xl">
               Own a car wash? Join the WashSMART network.
             </h2>
+            <p className="mt-3 text-xl font-bold text-[#48d87c]">
+              Your wash. Our network.
+            </p>
             <p className="mx-auto mt-4 max-w-2xl text-gray-400">
-              WashSMART connects approved car-wash businesses with subscribers,
+              Partners are independently operated businesses that pass our
+              approval standards — location verified, service checked, every
+              wash digitally verified and tracked. WashSMART connects approved car-wash businesses with subscribers,
               handles digital verification, and tracks your earnings — with
               twice-monthly settlements, never per-wash payouts.
             </p>
