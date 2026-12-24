@@ -13,6 +13,7 @@
  * amounts and legacy RPC signatures exactly as before. */
 
 import {
+  CATEGORY_PER_WASH,
   categoryPricingActive,
   categoryTopup,
   planPriceForCategory,
@@ -20,6 +21,7 @@ import {
 import {
   isVehicleClass,
   largestVehicleClass,
+  VEHICLE_CLASS_RANK,
   type VehicleClass,
 } from "@/lib/vehicle-class";
 
@@ -180,4 +182,85 @@ export async function vehicleTopupQuote(
     credits,
     planId: pack.plan_id,
   };
+}
+
+/** Post-mint paid-category enforcement (money-integrity fix,
+ * 2026-12-24). The pre-060 mint RPC raised priced_category to the
+ * largest NON-pending car — and before a first purchase every car
+ * is non-pending, so adding a Large car between initiate and
+ * payment minted a Large-priced pack for a Compact payment.
+ * migration_060 fixes the RPC; this correction makes the live app
+ * safe before Mm runs it and is a no-op afterwards: if the minted
+ * pack is priced above the category actually paid for, lower it,
+ * re-pend the larger cars (top-up/renewal activates them) and fix
+ * the recorded payment amount by the category difference. */
+export async function enforcePaidCategory(
+  admin: any,
+  opts: {
+    userId: string;
+    subscriptionId: string;
+    paidCategory: VehicleClass;
+    planWashes: number;
+    reference: string;
+  }
+): Promise<void> {
+  try {
+    const { data: sub } = await admin
+      .from("subscriptions")
+      .select("id,amount,priced_category")
+      .eq("id", opts.subscriptionId)
+      .maybeSingle();
+    if (!sub || !isVehicleClass(sub.priced_category)) return;
+    const minted = sub.priced_category as VehicleClass;
+    if (VEHICLE_CLASS_RANK[minted] <= VEHICLE_CLASS_RANK[opts.paidCategory]) {
+      return;
+    }
+    const diff =
+      (CATEGORY_PER_WASH[minted] - CATEGORY_PER_WASH[opts.paidCategory]) *
+      Math.max(0, opts.planWashes);
+    await admin
+      .from("subscriptions")
+      .update({
+        priced_category: opts.paidCategory,
+        amount: Math.max(0, Number(sub.amount ?? 0) - diff),
+      })
+      .eq("id", opts.subscriptionId);
+    // Re-pend cars above the paid category. The pending trigger
+    // recomputes from the (now corrected) live pack on each write.
+    const { data: vehicles } = await admin
+      .from("vehicles")
+      .select("id,body_class")
+      .eq("owner_id", opts.userId)
+      .is("removed_at", null);
+    for (const v of (vehicles ?? []) as any[]) {
+      const cls: VehicleClass = isVehicleClass(v.body_class)
+        ? v.body_class
+        : "saloon";
+      await admin
+        .from("vehicles")
+        .update({
+          pending_activation:
+            VEHICLE_CLASS_RANK[cls] > VEHICLE_CLASS_RANK[opts.paidCategory],
+        })
+        .eq("id", v.id);
+    }
+    const { data: pay } = await admin
+      .from("payments")
+      .select("id,amount")
+      .eq("reference", opts.reference)
+      .maybeSingle();
+    if (pay?.id) {
+      await admin
+        .from("payments")
+        .update({ amount: Math.max(0, Number(pay.amount ?? 0) - diff) })
+        .eq("id", pay.id);
+    }
+    console.error("enforcePaidCategory: corrected over-category mint", {
+      subscriptionId: opts.subscriptionId,
+      minted,
+      paidCategory: opts.paidCategory,
+    });
+  } catch (e) {
+    console.error("enforcePaidCategory failed", e);
+  }
 }

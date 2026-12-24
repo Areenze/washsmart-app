@@ -11,7 +11,12 @@
 
 import { userClient } from "@/lib/api-auth";
 import { adminClient } from "@/lib/supabase-admin";
-import { buyerPricing } from "@/lib/category-server";
+import { buyerPricing, enforcePaidCategory } from "@/lib/category-server";
+import {
+  claimPromoRedemption,
+  linkPromoClaimPayment,
+  releasePromoClaim,
+} from "@/lib/promo-claim";
 import { promoDiscountFor } from "@/lib/category-pricing";
 
 export async function POST(request: Request) {
@@ -99,19 +104,18 @@ export async function POST(request: Request) {
     );
   }
 
-  // One redemption per subscriber per code (also DB-unique; this is
-  // the friendly check before minting).
-  const { data: prior } = await admin
-    .from("promo_redemptions")
-    .select("id")
-    .eq("promo_id", promo.promo_id)
-    .eq("subscriber_id", userId)
-    .maybeSingle();
-  if (prior) {
-    return Response.json(
-      { ok: false, error: "You've already used that code." },
-      { status: 400 }
-    );
+  // Atomic claim BEFORE minting (2026-12-24): exactly one concurrent
+  // request wins the redemption; losers never mint. Released below
+  // if the mint itself fails, so a retry stays possible.
+  const claim = await claimPromoRedemption(admin, promo.promo_id, userId);
+  if (!claim.ok) {
+    const error =
+      claim.reason === "already_used"
+        ? "You've already used that code."
+        : claim.reason === "exhausted"
+          ? "That code is fully redeemed."
+          : "That code isn't valid for this plan.";
+    return Response.json({ ok: false, error }, { status: 400 });
   }
 
   const reference = `PROMO-${Date.now()}-${Math.random()
@@ -133,7 +137,8 @@ export async function POST(request: Request) {
     mintArgs.p_topup_amount = 0;
   }
   const mint = await admin.rpc("topup_subscription_for", mintArgs);
-  if (mint.error) {
+  if (mint.error || !mint.data) {
+    await releasePromoClaim(admin, promo.promo_id, userId);
     return Response.json(
       { ok: false, error: "Could not redeem that code. Please try again." },
       { status: 500 }
@@ -141,22 +146,16 @@ export async function POST(request: Request) {
   }
   const subId = mint.data as string;
 
-  // Link the redemption to the payment row the mint just recorded
-  // (best-effort — the subscription is already granted).
-  try {
-    const { data: payRow } = await admin
-      .from("payments")
-      .select("id")
-      .eq("reference", reference)
-      .maybeSingle();
-    await admin.rpc("record_promo_redemption_for", {
-      p_promo_id: promo.promo_id,
-      p_user_id: userId,
-      p_payment_id: (payRow as any)?.id ?? null,
+  if (pricing.active) {
+    await enforcePaidCategory(admin, {
+      userId,
+      subscriptionId: subId,
+      paidCategory: pricing.category,
+      planWashes: Number(plan.washes),
+      reference,
     });
-  } catch {
-    /* the mint stands; redemption bookkeeping is best-effort */
   }
+  await linkPromoClaimPayment(admin, promo.promo_id, userId, reference);
 
   return Response.json({ ok: true, subscriptionId: subId });
 }

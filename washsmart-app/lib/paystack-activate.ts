@@ -24,7 +24,12 @@
 
 import { adminClient } from "@/lib/supabase-admin";
 import { maybeSendSubscriberWelcome } from "@/lib/welcome";
-import { buyerPricing } from "@/lib/category-server";
+import { buyerPricing, enforcePaidCategory } from "@/lib/category-server";
+import {
+  claimPromoRedemption,
+  linkPromoClaimPayment,
+  releasePromoClaim,
+} from "@/lib/promo-claim";
 import { categoryPricingActive, promoDiscountFor } from "@/lib/category-pricing";
 import { isVehicleClass, type VehicleClass } from "@/lib/vehicle-class";
 
@@ -48,6 +53,7 @@ interface Intent {
   status: string;
   subscription_id: string | null;
   /* Category pricing (migration_055); null on pre-055 intents. */
+  created_at?: string | null;
   purpose?: string | null;
   category?: string | null;
   vehicle_id?: string | null;
@@ -282,6 +288,45 @@ export async function activatePaystackPayment(opts: {
     return { ok: false, status: 402, error: "Paid amount does not match the plan." };
   }
 
+  // ---- stale-discount guard (2026-12-24) ----
+  // Intents used to honour a locked discount forever. Paid money is
+  // never dead-ended for age alone, but a discount locked more than
+  // 60 minutes ago is only honoured while the code itself is still
+  // live; if it has since expired/been deactivated, activation is
+  // refused and the payment flagged for refund via support (the
+  // buyer paid less than the current price — minting would gift the
+  // difference). Full-price and still-valid-code intents activate
+  // regardless of age, so webhook retries never strand a payment.
+  if (intent?.promo_id && intent.created_at) {
+    const ageMs = Date.now() - new Date(intent.created_at).getTime();
+    if (ageMs > 60 * 60 * 1000) {
+      const { data: codeRow } = await admin
+        .from("promo_codes")
+        .select("active,starts_at,expires_at")
+        .eq("id", intent.promo_id)
+        .maybeSingle();
+      const now = Date.now();
+      const codeLive =
+        !!codeRow &&
+        codeRow.active &&
+        (!codeRow.starts_at || new Date(codeRow.starts_at).getTime() <= now) &&
+        (!codeRow.expires_at || new Date(codeRow.expires_at).getTime() > now);
+      if (!codeLive) {
+        console.error("paystack activate: stale discount refused", { reference });
+        await admin
+          .from("payment_intents")
+          .update({ status: "failed", updated_at: new Date().toISOString() })
+          .eq("reference", reference);
+        return {
+          ok: false,
+          status: 402,
+          error:
+            "That promo code has expired since checkout started. Contact support with your payment reference for a refund, then check out again.",
+        };
+      }
+    }
+  }
+
   // ---- category top-up purpose: activate the pending vehicle ----
   if (intent?.purpose === "category_topup") {
     const topup = await admin.rpc("apply_category_topup", {
@@ -332,6 +377,22 @@ export async function activatePaystackPayment(opts: {
     mintArgs.p_category = matched.category ?? "saloon";
     mintArgs.p_topup_amount = matched.topupAmount;
   }
+  // Atomic promo claim before minting (2026-12-24). Money is
+  // already taken on this path, so a failed claim (code redeemed
+  // concurrently / exhausted) never dead-ends the paid pack — it is
+  // logged for follow-up instead. The free-promo route, where no
+  // money moves, refuses outright on a failed claim.
+  let promoClaimed = false;
+  if (promoId) {
+    const claim = await claimPromoRedemption(admin, promoId, userId);
+    promoClaimed = claim.ok;
+    if (!claim.ok) {
+      console.error("paystack activate: promo claim failed on paid pack", {
+        reference,
+        reason: claim.reason,
+      });
+    }
+  }
   const mint = await admin.rpc("topup_subscription_for", mintArgs);
   const subId = (mint.data as string) ?? null;
   if (mint.error || !subId) {
@@ -344,6 +405,9 @@ export async function activatePaystackPayment(opts: {
       .maybeSingle();
     if (raced?.subscription_id) {
       return { ok: true, status: 200, subscriptionId: raced.subscription_id, duplicate: true };
+    }
+    if (promoClaimed && promoId) {
+      await releasePromoClaim(admin, promoId, userId);
     }
     const code = (mint.error as { code?: string } | null)?.code ?? "no-sub";
     console.error("paystack activate: mint failed", { code, reference });
@@ -361,22 +425,23 @@ export async function activatePaystackPayment(opts: {
       .eq("reference", reference);
   }
 
-  // ---- promo redemption (best-effort; never blocks a paid pack) ----
-  if (promoId) {
-    try {
-      const { data: payRow } = await admin
-        .from("payments")
-        .select("id")
-        .eq("reference", reference)
-        .maybeSingle();
-      await admin.rpc("record_promo_redemption_for", {
-        p_promo_id: promoId,
-        p_user_id: userId,
-        p_payment_id: (payRow as any)?.id ?? null,
-      });
-    } catch {
-      /* a failed promo record must never block a paid subscription */
-    }
+  // ---- paid-category enforcement + promo claim linkage ----
+  if (matched.category) {
+    const { data: planRow2 } = await admin
+      .from("plans")
+      .select("washes")
+      .eq("id", planId)
+      .maybeSingle();
+    await enforcePaidCategory(admin, {
+      userId,
+      subscriptionId: subId,
+      paidCategory: matched.category,
+      planWashes: Number(planRow2?.washes ?? 0),
+      reference,
+    });
+  }
+  if (promoClaimed && promoId) {
+    await linkPromoClaimPayment(admin, promoId, userId, reference);
   }
 
   // ---- notifications + welcome (best-effort) ----

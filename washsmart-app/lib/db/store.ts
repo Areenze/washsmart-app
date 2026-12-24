@@ -1480,15 +1480,28 @@ export async function saveVehicles(v: Vehicle[]): Promise<void> {
       if (taken) throw new Error(PLATE_TAKEN_MESSAGE);
     }
   }
-  // Swap budget pre-check (migration_049): if this save adds cars
-  // beyond the cycle budget, fail BEFORE deleting anything — otherwise
-  // a remove+add save could delete the old car and then be refused.
-  if (freshCount > 0) {
+  // Swap budget pre-check (migration_049 + 060): inserts AND
+  // identity edits (label/plate changes on an existing row — the
+  // in-place rotation bypass) count against the same 2-changes
+  // budget. Fail BEFORE deleting anything — otherwise a remove+add
+  // save could delete the old car and then be refused. Colour and
+  // category-only edits are not car changes.
+  const identityEdits = v.filter((x) => {
+    const old = existingRows.find((r) => r.id === x.id);
+    if (!old) return false;
+    const labelChanged =
+      (old.label ?? "").trim().toLowerCase() !==
+      (x.label ?? "").trim().toLowerCase();
+    const plateChanged =
+      normalizePlate(old.plate ?? "") !== normalizePlate(x.plate ?? "");
+    return labelChanged || plateChanged;
+  }).length;
+  if (freshCount + identityEdits > 0) {
     const swap = await getVehicleSwapStatus().catch(() => null);
     if (
       swap &&
       swap.cycleEndsAt &&
-      swap.additionsUsed + freshCount > swap.carLimit + 2
+      swap.additionsUsed + freshCount + identityEdits > swap.carLimit + 2
     ) {
       throw new Error(
         "You've used your 2 car changes for this cycle. Car changes reset when your pack renews."
