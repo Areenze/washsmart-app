@@ -80,7 +80,7 @@ const WHY = [
   {
     icon: "🚗",
     title: "One pool for your cars",
-    text: "Register your car(s) once. Every wash comes from the same subscription pool, whichever registered car you bring.",
+    text: "Register your car(s) once. Every wash comes from the same subscription pool, whichever car your plan covers.",
   },
 ];
 
@@ -367,9 +367,15 @@ export default function ComingSoonPage() {
             cycle.
           </p>
           <p className="mt-3 text-sm leading-relaxed text-white/70">
-            Partner applications open at launch. Join the waitlist above and
-            we&apos;ll invite you to apply first.
+            Partner applications are open now — apply in about 5 minutes, no
+            fees to apply.
           </p>
+          <a
+            href="/join"
+            className="mt-4 inline-block rounded-full bg-white px-5 py-2.5 text-sm font-bold text-[#101613]"
+          >
+            Apply as a partner →
+          </a>
         </div>
       </div>
 
