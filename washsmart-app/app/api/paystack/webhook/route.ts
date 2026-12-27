@@ -73,11 +73,36 @@ export async function POST(request: Request) {
         status: result.status,
         error: result.error,
       });
+      // Non-200 so Paystack redelivers (audit 2026-12-27): returning
+      // 200 here killed retries and stranded paid-but-not-activated
+      // charges on a log line. Activation is idempotent, so
+      // redelivery is safe. Permanent refusals (402 amount/promo)
+      // are flagged refund-due inside activation — no retry helps.
+      if (result.status >= 500) return new Response("retry", { status: 500 });
     }
     return new Response("ok", { status: 200 });
   }
 
-  const flagKind = FLAG_EVENTS[event];
+  // Dispute resolution outcome (audit 2026-12-27): Paystack's
+  // resolution is "merchant-accepted" (merchant lost / refunded —
+  // keep the pack frozen like a refund) or "declined" (merchant won
+  // — unfreeze). The old mapping unfroze on EVERY resolve. Unknown
+  // or missing resolution fails safe: stay frozen.
+  let flagKind = FLAG_EVENTS[event];
+  if (event === "charge.dispute.resolve") {
+    const resolution = String(data.resolution ?? "");
+    flagKind =
+      resolution === "declined"
+        ? "dispute_resolved"
+        : resolution === "merchant-accepted"
+          ? "refund_processed"
+          : "dispute_open";
+    if (flagKind === "dispute_open") {
+      console.error("paystack webhook: dispute resolve, unknown resolution", {
+        resolution,
+      });
+    }
+  }
   if (flagKind) {
     // Refund/dispute payloads nest the original transaction; fall
     // back to top-level reference fields across payload versions.

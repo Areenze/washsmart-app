@@ -94,9 +94,10 @@ export async function POST(request: Request) {
       }
       const resolved = await resolveIdentity(kind, identity);
       if (!resolved) {
-        // Agent rows can exist without a linked login (email null in
-        // the RPC is filtered by user_id, so this is genuinely unknown).
-        return Response.json({ ok: false, reason: "unknown-identity" });
+        // Uniform failure (audit 2026-12-27): distinguishing unknown
+        // identity from wrong password was an enumeration oracle
+        // over sequential Partner IDs / agent codes.
+        return Response.json({ ok: false, reason: "wrong-credentials" });
       }
       const res = await fetch(`${url}/auth/v1/token?grant_type=password`, {
         method: "POST",
@@ -128,7 +129,8 @@ export async function POST(request: Request) {
 
     if (body.action === "resend-confirmation") {
       const resolved = await resolveIdentity("subscriber", identity);
-      if (!resolved) return Response.json({ ok: false, reason: "unknown-identity" });
+      // Generic success either way — existence is not disclosed.
+      if (!resolved) return Response.json({ ok: true });
       const anon = createClient(url, anonKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
@@ -154,7 +156,7 @@ export async function POST(request: Request) {
 
     if (body.action === "partner-reset") {
       const resolved = await resolveIdentity("partner", identity);
-      if (!resolved) return Response.json({ ok: false, reason: "unknown-identity" });
+      if (!resolved) return Response.json({ ok: true });
       const anon = createClient(url, anonKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });

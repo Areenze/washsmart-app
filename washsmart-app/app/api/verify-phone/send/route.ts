@@ -23,7 +23,7 @@ export async function POST(request: Request) {
   if (!auth) {
     return Response.json({ ok: false, error: "Please log in again." }, { status: 401 });
   }
-  const { sb, userId } = auth;
+  const { userId } = auth;
 
   let body: { phone?: string };
   try {
@@ -39,21 +39,11 @@ export async function POST(request: Request) {
     );
   }
 
-  // Rate limit: 5 sends per user per rolling hour.
-  const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-  const { count } = await sb
-    .from("phone_verifications")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", userId)
-    .gte("created_at", hourAgo);
-  if ((count ?? 0) >= MAX_SENDS_PER_HOUR) {
-    return Response.json(
-      { ok: false, error: "Too many codes sent. Please wait a while and try again." },
-      { status: 429 }
-    );
-  }
-
-  // m-36: per-destination cap across ALL accounts.
+  // All phone_verifications access is service-role (audit
+  // 2026-12-27): the table's old own-row FOR ALL policy let users
+  // read pin_id, erase send caps and rebind the pending row to any
+  // number. migration_063 drops that policy; this code works either
+  // way. Fail closed if the service key is missing.
   const admin = adminClient();
   if (!admin) {
     console.error("verify-phone/send: SUPABASE_SERVICE_ROLE_KEY not configured");
@@ -62,6 +52,28 @@ export async function POST(request: Request) {
       { status: 500 }
     );
   }
+  // Rate limit: 5 sends per user per rolling hour.
+  const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const { count, error: countError } = await admin
+    .from("phone_verifications")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .gte("created_at", hourAgo);
+  if (countError) {
+    console.error("verify-phone/send: per-user count failed", countError);
+    return Response.json(
+      { ok: false, error: "Could not send the code. Please try again." },
+      { status: 500 }
+    );
+  }
+  if ((count ?? 0) >= MAX_SENDS_PER_HOUR) {
+    return Response.json(
+      { ok: false, error: "Too many codes sent. Please wait a while and try again." },
+      { status: 429 }
+    );
+  }
+
+  // m-36: per-destination cap across ALL accounts.
   const { count: numberCount, error: numberCountError } = await admin
     .from("phone_verifications")
     .select("id", { count: "exact", head: true })
@@ -96,7 +108,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { error } = await sb.from("phone_verifications").insert({
+  const { error } = await admin.from("phone_verifications").insert({
     user_id: userId,
     phone: e164,
     pin_id: pinId,

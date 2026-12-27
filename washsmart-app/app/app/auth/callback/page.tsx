@@ -150,7 +150,7 @@ function CallbackInner() {
         }
         const rawNext = search.get("next");
         const safeNext =
-          rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//")
+          rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//") && !rawNext.includes("\\")
             ? rawNext
             : "/app";
         router.replace(safeNext);

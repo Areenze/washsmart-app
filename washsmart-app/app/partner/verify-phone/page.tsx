@@ -37,7 +37,7 @@ function VerifyPhoneInner() {
   const search = useSearchParams();
   const next = (() => {
     const n = search.get("next");
-    return n && n.startsWith("/partner") && !n.startsWith("//")
+    return n && n.startsWith("/partner") && !n.startsWith("//") && !n.includes("\\")
       ? n
       : "/partner/profile";
   })();

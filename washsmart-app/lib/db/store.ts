@@ -2323,6 +2323,8 @@ export async function getWashExtrasStatusByCode(
   );
   if (error || !data || data.length === 0) return null;
   const r = data[0] as any;
+  // migration_063 sentinel row (bad/used code, attempt logged).
+  if (!r.plan_id) return null;
   return {
     planId: r.plan_id ?? "",
     planName: r.plan_name ?? "",

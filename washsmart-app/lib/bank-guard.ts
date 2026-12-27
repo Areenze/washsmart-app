@@ -19,11 +19,22 @@ function hmacKey(): string | null {
   return process.env.PAYSTACK_SECRET_KEY ?? null;
 }
 
-export function issueBankToken(): string | null {
+function clientIp(request: Request): string {
+  return (
+    (request.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() ||
+    "unknown"
+  );
+}
+
+export function issueBankToken(request: Request): string | null {
   const key = hmacKey();
   if (!key) return null;
   const exp = Date.now() + TTL_MS;
-  const sig = createHmac("sha256", key).update(String(exp)).digest("hex");
+  // Bound to the issuing IP (audit 2026-12-27): a harvested cookie
+  // is useless from another address.
+  const sig = createHmac("sha256", key)
+    .update(`${exp}.${clientIp(request)}`)
+    .digest("hex");
   return `${exp}.${sig}`;
 }
 
@@ -41,7 +52,9 @@ export function hasValidBankToken(request: Request): boolean {
   const [expStr, sig] = decodeURIComponent(match[1]).split(".");
   const exp = Number(expStr);
   if (!exp || !sig || exp < Date.now()) return false;
-  const expected = createHmac("sha256", key).update(String(exp)).digest("hex");
+  const expected = createHmac("sha256", key)
+    .update(`${exp}.${clientIp(request)}`)
+    .digest("hex");
   const a = Buffer.from(sig);
   const b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
@@ -56,11 +69,12 @@ export function rateLimited(
   limit: number,
   windowMs: number
 ): boolean {
-  const ip =
-    (request.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() ||
-    "unknown";
-  const k = `${bucket}:${ip}`;
+  const k = `${bucket}:${clientIp(request)}`;
   const now = Date.now();
+  // Evict expired buckets so IP rotation can't grow the map forever.
+  if (buckets.size > 5000) {
+    for (const [key, v] of buckets) if (v.resetAt < now) buckets.delete(key);
+  }
   const cur = buckets.get(k);
   if (!cur || cur.resetAt < now) {
     buckets.set(k, { count: 1, resetAt: now + windowMs });

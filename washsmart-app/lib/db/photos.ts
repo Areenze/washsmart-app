@@ -6,7 +6,8 @@ const BUCKET = "partner-photos";
 const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 
 export function validatePhoto(file: File): string | null {
-  if (!file.type.startsWith("image/")) return "Only image files are allowed.";
+  if (!file.type.startsWith("image/") || file.type === "image/svg+xml")
+    return "Only image files are allowed.";
   if (file.size > MAX_BYTES) return "Each photo must be under 5 MB.";
   return null;
 }
@@ -21,8 +22,15 @@ export async function uploadPhoto(file: File, folder: string): Promise<string> {
   const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
   const safeExt = ["jpg", "jpeg", "png", "webp", "gif"].includes(ext) ? ext : "jpg";
   const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
+  // Content-Type is derived from the allowlisted extension, never
+  // the caller-supplied MIME (audit 2026-12-27: SVG-as-.jpg).
+  const contentType =
+    safeExt === "png" ? "image/png"
+    : safeExt === "webp" ? "image/webp"
+    : safeExt === "gif" ? "image/gif"
+    : "image/jpeg";
   const { error } = await getSupabase().storage.from(BUCKET).upload(path, file, {
-    contentType: file.type,
+    contentType,
     upsert: false,
   });
   if (error) throw error;

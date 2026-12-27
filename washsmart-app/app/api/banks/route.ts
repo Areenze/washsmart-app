@@ -10,7 +10,7 @@
 import { NextResponse } from "next/server";
 import { bankCookieHeader, issueBankToken } from "@/lib/bank-guard";
 
-export async function GET() {
+export async function GET(request: Request) {
   const secret = process.env.PAYSTACK_SECRET_KEY;
   if (!secret) {
     return Response.json(
@@ -38,7 +38,7 @@ export async function GET() {
       .map((b) => ({ name: String(b.name), code: String(b.code) }))
       .sort((a, b) => a.name.localeCompare(b.name));
     const out = NextResponse.json({ ok: true, banks });
-    const token = issueBankToken();
+    const token = issueBankToken(request);
     if (token) out.headers.append("Set-Cookie", bankCookieHeader(token));
     return out;
   } catch {

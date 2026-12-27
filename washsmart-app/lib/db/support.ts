@@ -100,7 +100,12 @@ function mapTicket(r: any): Ticket {
   };
 }
 
-const TICKET_SELECT = "*,subscriber:profiles(name),partner:partners(name)";
+// Explicit columns, never internal_notes (audit 2026-12-27):
+// reporter queries must not carry admin notes in the payload, and
+// migration_063 revokes column SELECT on internal_notes from
+// authenticated — admin reads it via admin_ticket_internal_notes().
+const TICKET_SELECT =
+  "id,subscriber_id,partner_id,wash_id,category,subject,description,status,priority,resolved_at,created_at,updated_at,subscriber:profiles(name),partner:partners(name)";
 
 type Db = ReturnType<typeof getSupabase>;
 
@@ -231,7 +236,26 @@ export async function getTicket(id: string): Promise<Ticket | null> {
     .eq("id", id)
     .maybeSingle();
   if (error) throw error;
-  return data ? mapTicket(data) : null;
+  if (!data) return null;
+  const ticket = mapTicket(data);
+  // Admin-only notes (migration_063). Pre-migration the RPC does not
+  // exist yet — fall back to the direct column read, which the
+  // migration then closes for everyone but this RPC.
+  const { data: notes, error: notesError } = await getSupabase().rpc(
+    "admin_ticket_internal_notes",
+    { p_ticket_id: id }
+  );
+  if (!notesError && typeof notes === "string") {
+    ticket.internalNotes = notes;
+  } else if (notesError) {
+    const { data: row } = await getSupabase()
+      .from("tickets")
+      .select("internal_notes")
+      .eq("id", id)
+      .maybeSingle();
+    if (row) ticket.internalNotes = (row as any).internal_notes ?? "";
+  }
+  return ticket;
 }
 
 /* ---------------- conversation thread (migration_044) ---------------- */

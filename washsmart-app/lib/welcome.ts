@@ -9,6 +9,18 @@
 import { sendEmail } from "./email";
 
 const APP_URL = "https://washsmart.ng";
+
+/* User-controlled names (first name, car-wash name from the public
+ * application form, agent name) are interpolated into HTML email —
+ * escape them so a crafted business name can't inject links/content
+ * into an official WashSMART email (audit 2026-12-27). */
+function esc(v: string): string {
+  return v
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
 /* Subscriber dashboard: while the coming-soon gate is up on
  * washsmart.ng, /app there serves the holding page, so the welcome
  * button points at the ungated app host (same pattern as the
@@ -56,8 +68,8 @@ function subscriberWelcomeHtml(opts: {
       })
     : "30 days from today";
   return emailShell(`
-<h2 style="margin:0 0 12px;font-size:22px;">Welcome to WashSMART, ${opts.firstName} 🧽</h2>
-<p>Your <strong>${opts.planName}</strong> plan is active with <strong>${opts.washes} washes</strong>. Your credits are valid until <strong>${expiry}</strong> — unused washes expire, so wash early and wash often.</p>
+<h2 style="margin:0 0 12px;font-size:22px;">Welcome to WashSMART, ${esc(opts.firstName)} 🧽</h2>
+<p>Your <strong>${esc(opts.planName)}</strong> plan is active with <strong>${opts.washes} washes</strong>. Your credits are valid until <strong>${expiry}</strong> — unused washes expire, so wash early and wash often.</p>
 <p><strong>How it works:</strong></p>
 <ol style="padding-left:20px;">
 <li>Find an approved partner near you on the map.</li>
@@ -129,7 +141,7 @@ export async function maybeSendSubscriberWelcome(
 function partnerWelcomeHtml(opts: { carWashName: string; partnerId: string }): string {
   return emailShell(`
 <h2 style="margin:0 0 12px;font-size:22px;">You're an approved WashSMART partner 🎉</h2>
-<p>Congratulations, <strong>${opts.carWashName}</strong> — your application passed review and you're now live on the WashSMART network.</p>
+<p>Congratulations, <strong>${esc(opts.carWashName)}</strong> — your application passed review and you're now live on the WashSMART network.</p>
 <p><strong>Your Partner ID:</strong> <span style="font-family:monospace;font-size:16px;background:#eef4f0;padding:4px 10px;border-radius:8px;">${opts.partnerId}</span><br/>
 Use it with your password to sign in to the Partner App.</p>
 <p><strong>What happens next:</strong></p>
@@ -169,7 +181,7 @@ function partnerSetPasswordHtml(opts: {
 }): string {
   return emailShell(`
 <h2 style="margin:0 0 12px;font-size:22px;">Your WashSMART partner login is ready 🔑</h2>
-<p><strong>${opts.carWashName}</strong> — your Partner App login has been created. All that's left is to choose your password.</p>
+<p><strong>${esc(opts.carWashName)}</strong> — your Partner App login has been created. All that's left is to choose your password.</p>
 <p><strong>Your Partner ID:</strong> <span style="font-family:monospace;font-size:16px;background:#eef4f0;padding:4px 10px;border-radius:8px;">${opts.partnerId}</span></p>
 ${btn(opts.actionLink, "Set my password")}
 <p>After setting it, sign in to the Partner App with your <strong>Partner ID, email or phone number</strong> and your new password.</p>
@@ -202,7 +214,7 @@ export async function sendPartnerSetPasswordEmail(opts: {
 
 function agentWelcomeHtml(opts: { name: string; code: string }): string {
   return emailShell(`
-<h2 style="margin:0 0 12px;font-size:22px;">Welcome to WashSMART, ${opts.name} 🤝</h2>
+<h2 style="margin:0 0 12px;font-size:22px;">Welcome to WashSMART, ${esc(opts.name)} 🤝</h2>
 <p>You're now a WashSMART field agent — you earn by bringing car washes onto the network.</p>
 <p><strong>Your agent code:</strong> <span style="font-family:monospace;font-size:16px;background:#eef4f0;padding:4px 10px;border-radius:8px;">${opts.code}</span><br/>
 Sign in to the Agent App with your email or phone number and your password.</p>

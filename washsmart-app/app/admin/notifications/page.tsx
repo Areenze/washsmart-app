@@ -110,7 +110,7 @@ export default function AdminNotificationsPage() {
             return n.link ? (
               <Link
                 key={n.id}
-                href={n.link}
+                href={n.link.startsWith("/") && !n.link.startsWith("//") && !n.link.includes("\\") ? n.link : "#"}
                 className="block"
                 onClick={() => openOne(n)}
               >

@@ -38,7 +38,7 @@ export default function LoginPage() {
   const nextPath = () => {
     try {
       const n = new URLSearchParams(window.location.search).get("next");
-      return n && n.startsWith("/") && !n.startsWith("//") ? n : "/app";
+      return n && n.startsWith("/") && !n.startsWith("//") && !n.includes("\\") ? n : "/app";
     } catch {
       return "/app";
     }

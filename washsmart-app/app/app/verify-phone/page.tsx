@@ -33,7 +33,7 @@ function VerifyPhoneInner() {
   const search = useSearchParams();
   const next = (() => {
     const n = search.get("next");
-    return n && n.startsWith("/") && !n.startsWith("//") ? n : "/app";
+    return n && n.startsWith("/") && !n.startsWith("//") && !n.includes("\\") ? n : "/app";
   })();
 
   const [step, setStep] = useState<"phone" | "code" | "done">("phone");

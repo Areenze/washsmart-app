@@ -65,7 +65,7 @@ function OnboardingInner() {
   const router = useRouter();
   const search = useSearchParams();
   const next = search.get("next") ?? "/app/subscription";
-  const safeNext = next.startsWith("/app") ? next : "/app/subscription";
+  const safeNext = next.startsWith("/app/") && !next.includes("\\") ? next : "/app/subscription";
 
   const [loading, setLoading] = useState(true);
   const [drafts, setDrafts] = useState<Draft[]>([emptyDraft()]);

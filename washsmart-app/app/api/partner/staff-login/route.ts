@@ -95,15 +95,49 @@ export async function POST(request: Request) {
         },
         { status: 429 }
       );
-    const since = new Date(
-      Date.now() - WINDOW_MINUTES * 60_000
-    ).toISOString();
-    const { count } = await admin
-      .from("staff_login_attempts")
-      .select("id", { count: "exact", head: true })
-      .eq("partner_id", partner.id)
-      .gte("attempted_at", since);
-    if ((count ?? 0) >= MAX_ATTEMPTS_PER_PARTNER)
+    // Atomic attempt reservation (migration_063): count+insert in
+    // one transaction under a per-partner advisory lock, so a
+    // concurrent burst cannot all pass under the ceiling. Until
+    // the migration runs the RPC is absent — fall back to
+    // count-then-record (fail closed on log errors either way).
+    let reserved: boolean | null = null;
+    let reservedAttemptId: string | null = null;
+    const { data: reserveData, error: reserveErr } = await admin.rpc(
+      "reserve_staff_login_attempt",
+      {
+        p_partner_id: partner.id,
+        p_max: MAX_ATTEMPTS_PER_PARTNER,
+        p_window_minutes: WINDOW_MINUTES,
+      }
+    );
+    if (!reserveErr) {
+      reserved = typeof reserveData === "string" && reserveData.length > 0;
+      reservedAttemptId = reserved ? (reserveData as string) : null;
+    }
+    if (reserved === null) {
+      const since = new Date(
+        Date.now() - WINDOW_MINUTES * 60_000
+      ).toISOString();
+      const { count, error: countErr } = await admin
+        .from("staff_login_attempts")
+        .select("id", { count: "exact", head: true })
+        .eq("partner_id", partner.id)
+        .gte("attempted_at", since);
+      if (countErr) throw countErr;
+      reserved = (count ?? 0) < MAX_ATTEMPTS_PER_PARTNER;
+      // Record the attempt up front in fallback mode too, so the
+      // ceiling counts guesses; deleted again on success below.
+      if (reserved) {
+        const { data: logged, error: logErr } = await admin
+          .from("staff_login_attempts")
+          .insert({ partner_id: partner.id })
+          .select("id")
+          .single();
+        if (logErr) throw logErr;
+        reservedAttemptId = logged ? String(logged.id) : null;
+      }
+    }
+    if (!reserved)
       return Response.json(
         {
           ok: false,
@@ -125,9 +159,7 @@ export async function POST(request: Request) {
     );
     if (!match || !match.user_id) {
       recordIpFailure(ipKey);
-      await admin
-        .from("staff_login_attempts")
-        .insert({ partner_id: partner.id });
+      // Attempt already recorded by the reservation above.
       // Progressive delay (item 13): 200ms doubling per failure from
       // this connection, capped at 3s — invisible to a typo, costly
       // to a guessing loop.
@@ -137,6 +169,14 @@ export async function POST(request: Request) {
       return genericFail();
     }
     ipFailures.delete(ipKey);
+    // Success: the reserved attempt was not a failure — remove it
+    // so legitimate sign-ins never trip the ceiling.
+    if (reservedAttemptId) {
+      await admin
+        .from("staff_login_attempts")
+        .delete()
+        .eq("id", reservedAttemptId);
+    }
 
     // Mint a one-time magic-link token for the attendant's auth user.
     const { data: linkData, error: linkErr } =

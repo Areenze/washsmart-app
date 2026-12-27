@@ -30,10 +30,12 @@ async function ownerPartner(request: Request) {
   if (!admin) return null;
   const { data: partner } = await admin
     .from("partners")
-    .select("id,partner_id,name")
+    .select("id,partner_id,name,status")
     .eq("user_id", who.userId)
     .maybeSingle();
-  if (!partner) return null;
+  // Suspended shops don't trade and don't manage attendants either
+  // (audit 2026-12-27) — staff-login already requires approved.
+  if (!partner || partner.status !== "approved") return null;
   return { admin, partner };
 }
 

@@ -16,7 +16,17 @@ export async function POST(request: Request) {
   if (!auth) {
     return Response.json({ ok: false, error: "Please log in again." }, { status: 401 });
   }
-  const { sb, userId } = auth;
+  const { userId } = auth;
+  // Service-role only (audit 2026-12-27, see send route): pending
+  // rows are never readable/writable by the caller's own client.
+  const writer = adminClient();
+  if (!writer) {
+    console.error("verify-phone/confirm: SUPABASE_SERVICE_ROLE_KEY not configured");
+    return Response.json(
+      { ok: false, error: "Could not save verification." },
+      { status: 500 }
+    );
+  }
 
   let body: { pin?: string };
   try {
@@ -29,7 +39,7 @@ export async function POST(request: Request) {
     return Response.json({ ok: false, error: "Enter the 6-digit code." }, { status: 400 });
   }
 
-  const { data: pending } = await sb
+  const { data: pending } = await writer
     .from("phone_verifications")
     .select("id, phone, pin_id, expires_at, attempts")
     .eq("user_id", userId)
@@ -47,14 +57,27 @@ export async function POST(request: Request) {
   // Local attempt ceiling (Termii also caps guesses per PIN): burn the
   // pending code rather than letting it be ground down.
   if (pending.attempts >= 5) {
-    await sb.from("phone_verifications").delete().eq("user_id", userId);
+    await writer.from("phone_verifications").delete().eq("user_id", userId);
     return Response.json(
       { ok: false, error: "Too many attempts. Please request a new code." },
       { status: 400 }
     );
   }
 
-  await sb.from("phone_verifications").update({ attempts: pending.attempts + 1 }).eq("id", pending.id);
+  // Atomic attempt increment with the ceiling in the predicate, so
+  // parallel confirms can't all pass under the cap.
+  const { data: bumped } = await writer
+    .from("phone_verifications")
+    .update({ attempts: pending.attempts + 1 })
+    .eq("id", pending.id)
+    .eq("attempts", pending.attempts)
+    .select("id");
+  if (!bumped || bumped.length === 0) {
+    return Response.json(
+      { ok: false, error: "Too many attempts. Please request a new code." },
+      { status: 400 }
+    );
+  }
 
   let verified = false;
   try {
@@ -69,8 +92,6 @@ export async function POST(request: Request) {
   // The verified flags are written with the service role: migration_035
   // freezes phone_verified against self-grant, and this route is the
   // one place that may grant it — after Termii has confirmed the code.
-  // (Falls back to the caller's client until the service key is set.)
-  const writer = adminClient() ?? sb;
   const { error } = await writer
     .from("profiles")
     .update({

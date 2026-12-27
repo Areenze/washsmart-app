@@ -73,6 +73,18 @@ export async function POST(request: Request) {
   const email = str(body.email);
   const address = str(body.address);
   const area = str(body.area);
+  // Length/format caps (audit 2026-12-27): public intake must not
+  // store unbounded text or garbage contact details.
+  const tooLong =
+    carWashName.length > 120 || ownerName.length > 120 ||
+    phone.length > 20 || email.length > 254 ||
+    address.length > 300 || area.length > 80;
+  if (tooLong || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !normalizePhone(phone)) {
+    return Response.json(
+      { ok: false, error: "Check your business name, phone and email, then try again." },
+      { status: 400 }
+    );
+  }
   if (!carWashName || !ownerName || !phone || !email || !address || !area) {
     return Response.json(
       { ok: false, error: "Some required business details are missing." },
@@ -212,7 +224,7 @@ export async function POST(request: Request) {
     staff_count: staffCount,
     // m-10: stamped here, from the accepted checkbox above.
     terms_accepted_at: new Date().toISOString(),
-    services: Array.isArray(body.services) ? body.services : [],
+    services: Array.isArray(body.services) ? body.services.slice(0, 30).map((s) => str(s).slice(0, 60)) : [],
     other_service: str(body.other_service) || null,
     agent_code: agentCode,
     cac_type: str(body.cac_type) || null,
@@ -222,8 +234,8 @@ export async function POST(request: Request) {
     bank_account_number: accountNumber || null,
     bank_account_name: bankAccountName || null,
     bank_verified: bankVerified,
-    business_photos: Array.isArray(body.business_photos) ? body.business_photos : [],
-    location_photos: Array.isArray(body.location_photos) ? body.location_photos : [],
+    business_photos: Array.isArray(body.business_photos) ? body.business_photos.slice(0, 10).map((s) => str(s).slice(0, 500)) : [],
+    location_photos: Array.isArray(body.location_photos) ? body.location_photos.slice(0, 10).map((s) => str(s).slice(0, 500)) : [],
   };
 
   // Reference (m-19): WS-2026-XXXXXX — a 900,000-value space (the old
