@@ -116,6 +116,41 @@ select option {
   animation-delay: var(--d, 0s);
 }
 
+/* Pulse-to-confirm (UX fix 2026-12-28): wash-approved success check
+ * draws itself, then the badge pulses once with an expanding ring so
+ * the confirmation is felt at a busy bay, not just read. Pure CSS,
+ * runs once, never blocks the flow. */
+@keyframes ws-check-pop {
+  0% { transform: scale(0.6); }
+  60% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+@keyframes ws-check-ring {
+  0% { transform: scale(1); opacity: 0.55; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
+@keyframes ws-check-draw {
+  to { stroke-dashoffset: 0; }
+}
+.ws-check-badge {
+  position: relative;
+  animation: ws-check-pop 0.45s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+.ws-check-badge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: rgb(46 208 106 / 0.45);
+  animation: ws-check-ring 0.9s ease-out 0.25s both;
+  pointer-events: none;
+}
+.ws-check-path {
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  animation: ws-check-draw 0.4s ease-out 0.2s forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -128,6 +163,14 @@ select option {
   .hero-line {
     opacity: 1;
     animation: none;
+  }
+  .ws-check-badge,
+  .ws-check-badge::after,
+  .ws-check-path {
+    animation: none;
+  }
+  .ws-check-path {
+    stroke-dashoffset: 0;
   }
 }
 

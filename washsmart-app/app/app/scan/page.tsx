@@ -143,7 +143,7 @@ function ScanInner() {
     <section className="mx-auto max-w-xl px-5 py-8">
       <Link
         href="/app"
-        className="mb-5 inline-block text-sm font-semibold text-[#48d87c]"
+        className="mb-5 inline-block text-sm font-semibold text-[#48d87c] opacity-60"
       >
         ← Back
       </Link>
@@ -190,10 +190,13 @@ function ScanInner() {
           </>
         ) : (
           <>
-            <p className="text-sm text-white/60">WASHSMART VERIFICATION</p>
-            <h1 className="mt-2 text-2xl font-bold sm:text-3xl">My Wash QR</h1>
+            {/* Stage the focus: heading and notes step back, the QR
+                carries a soft green ring so the eye (and the
+                attendant's camera) lands on it first. */}
+            <p className="text-sm text-white/50">WASHSMART VERIFICATION</p>
+            <h1 className="mt-2 text-2xl font-bold text-white/85 sm:text-3xl">My Wash QR</h1>
 
-            <div className="mx-auto mt-6 w-fit rounded-2xl bg-white p-3">
+            <div className="mx-auto mt-6 w-fit rounded-2xl bg-white p-3 shadow-[0_0_0_6px_rgb(46_208_106/0.28),0_18px_40px_rgb(0_0_0/0.35)]">
               {token ? (
                 <QRCode text={token} size={224} />
               ) : (
@@ -211,7 +214,7 @@ function ScanInner() {
               </span>
             </div>
 
-            <p className="mt-4 text-sm text-white/70">
+            <p className="mt-4 text-sm text-white/55">
               {partner
                 ? `Present this QR at ${partner.name}. The partner scans it to verify and deduct one wash.`
                 : "Present this QR at any WashSMART partner. They scan it to verify and deduct one wash."}

@@ -445,8 +445,26 @@ function VerifyInner() {
 
       {phase === "approved" && tx && (
         <div className="rounded-3xl bg-[#101010] p-8 text-center text-white">
-          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[#2ed06a] text-4xl">
-            ✓
+          {/* Pulse-to-confirm: drawn check + one pulse ring so the
+              approval registers at a glance (CSS in globals.css,
+              disabled under prefers-reduced-motion). */}
+          <div
+            className="ws-check-badge mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[#2ed06a]"
+            role="img"
+            aria-label="Wash approved"
+          >
+            <svg
+              aria-hidden
+              className="h-10 w-10"
+              viewBox="0 0 48 48"
+              fill="none"
+              stroke="#0a0a0a"
+              strokeWidth={6}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path className="ws-check-path" d="M10 25 L20 35 L38 14" />
+            </svg>
           </div>
           <h1 className="mt-5 text-3xl font-bold">Wash Approved</h1>
           <p className="mt-3 text-white/70">

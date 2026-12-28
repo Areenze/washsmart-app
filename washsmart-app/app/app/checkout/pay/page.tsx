@@ -390,7 +390,7 @@ function PayInner() {
           </p>
         )}
 
-        <div className="mt-6 rounded-2xl bg-[#20a957]/10 p-5">
+        <div className="mt-6 rounded-2xl bg-[#20a957]/10 p-5 opacity-90">
           <div className="flex justify-between text-sm">
             <span className="text-gray-400">{plan.name} Plan (30-day credits)</span>
             <span className="font-bold">
@@ -509,10 +509,10 @@ function PayInner() {
             <button
               onClick={finalAmount <= 0 ? redeemFree : startPayment}
               disabled={phase === "opening"}
-              className={`mt-6 w-full rounded-full py-3 font-bold text-white transition-all duration-200 ${
+              className={`mt-6 w-full rounded-full py-3.5 text-base font-bold text-white transition-all duration-200 ${
                 phase === "opening"
                   ? "cursor-wait bg-white/15"
-                  : "bg-[#20a957] hover:bg-[#1a8a47]"
+                  : "bg-[#20a957] shadow-[0_10px_28px_rgb(32_169_87/0.4)] hover:bg-[#1a8a47] active:scale-[0.99]"
               }`}
             >
               {phase === "opening"

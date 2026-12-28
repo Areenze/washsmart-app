@@ -45,11 +45,11 @@ const FAQS: [string, string][] = [
   ],
   [
     "How long are my washes valid?",
-    "Every wash credit is valid for 30 days from the date of purchase. Renew before your credits expire and any unused washes roll over into your new pack. Credits that have already expired don't roll over — except on Premium, which gives you a 3-day grace window after expiry.",
+    "Every wash credit is valid for 30 days from the date of purchase. Renew before your credits expire and any unused washes roll over into your new pack. Credits that have already expired don't roll over — except on Premium and Premium Plus — Premium gives a 3-day grace window after expiry, Premium Plus 5 days.",
   ],
   [
     "What happens if I buy a new plan before my current one expires?",
-    "Your unused washes roll over, the new plan's washes are added on top, and a fresh 30-day period starts from the day you renew. Renew after your pack has expired instead, and the expired washes are gone — your new plan starts on its own. On Premium, you get a 3-day grace: renew within 3 days after expiry and your leftover washes still roll over.",
+    "Your unused washes roll over, the new plan's washes are added on top, and a fresh 30-day period starts from the day you renew. Renew after your pack has expired instead, and the expired washes are gone — your new plan starts on its own. On Premium you get a 3-day grace and on Premium Plus 5 days: renew within that window after expiry and your leftover washes still roll over.",
   ],
   [
     "How do I get my wash QR?",
@@ -61,7 +61,7 @@ const FAQS: [string, string][] = [
   ],
   [
     "How do referrals work?",
-    "Share your referral link from your dashboard or profile. When a friend signs up with your link and buys their first plan, you get 1 free wash credit, valid for 30 days.",
+    "Share your referral link from your dashboard or profile. When a friend signs up with your link and buys their first plan, you get 1 free wash credit — 2 on Premium and Premium Plus — valid for 30 days.",
   ],
   [
     "Which car washes accept WashSMART?",
@@ -137,6 +137,20 @@ function NavLink({ href, children }: { href: string; children: string }) {
   );
 }
 
+/* First-paint fallback (Doherty fix 2026-12-28): the live plan
+ * constants, rendered in served HTML so crawlers and slow phones see
+ * real prices immediately instead of a blank Plans section while
+ * getPlans() loads. Replaced by live data when it arrives; if the
+ * fetch fails these stay up rather than an empty section. Saloon
+ * anchor amounts; category repricing via planPriceForCategory.
+ * Keep in sync with the plans table / PLAN_PERK_FALLBACKS. */
+const FALLBACK_PLANS: Plan[] = [
+  { id: "basic", name: "Basic", price: "₦10,000", amount: 10000, washes: 4, carLimit: 1, referralBonus: 1, graceDays: 0, prioritySupport: false, guestWash: false, extrasPerCycle: 0 },
+  { id: "standard", name: "Standard", price: "₦15,000", amount: 15000, washes: 6, popular: true, carLimit: 2, referralBonus: 1, graceDays: 0, prioritySupport: true, guestWash: false, extrasPerCycle: 0 },
+  { id: "premium", name: "Premium", price: "₦20,000", amount: 20000, washes: 8, carLimit: 3, referralBonus: 2, graceDays: 3, prioritySupport: true, guestWash: true, extrasPerCycle: 0 },
+  { id: "premium_plus", name: "Premium Plus", price: "₦25,000", amount: 25000, washes: 8, carLimit: 4, referralBonus: 2, graceDays: 5, prioritySupport: true, guestWash: true, extrasPerCycle: 1 },
+];
+
 const MOBILE_LINKS = [
   { href: "#how-it-works", label: "How It Works" },
   { href: "#plans", label: "Plans" },
@@ -151,8 +165,8 @@ export default function EntryPage() {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [washQuery, setWashQuery] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [plans, setPlans] = useState<Plan[] | null>(null);
-  const [categoryActive, setCategoryActive] = useState(false);
+  const [plans, setPlans] = useState<Plan[]>(FALLBACK_PLANS);
+  const [categoryActive, setCategoryActive] = useState(true);
   const [priceCategory, setPriceCategory] =
     useState<VehicleClass>("saloon");
   const router = useRouter();
@@ -172,8 +186,10 @@ export default function EntryPage() {
 
   useEffect(() => {
     getPlans()
-      .then(setPlans)
-      .catch(() => setPlans([]));
+      .then((live) => {
+        if (live.length > 0) setPlans(live);
+      })
+      .catch(() => {}); // keep the static fallback cards up
     isCategoryPricingActive()
       .then(setCategoryActive)
       .catch(() => {});
@@ -496,7 +512,7 @@ export default function EntryPage() {
             </div>
           )}
           <div className="mx-auto mt-10 grid max-w-6xl gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {(plans ?? []).map((p, i) => (
+            {plans.map((p, i) => (
               <Reveal key={p.id} delay={i * 100}>
                 <div
                   className={`relative flex h-full flex-col rounded-3xl border p-8 ${
@@ -627,8 +643,8 @@ export default function EntryPage() {
             </h2>
             <p className="mx-auto mt-4 max-w-xl text-gray-400">
               Share your referral link — when a friend buys their first plan,
-              you get <span className="font-bold text-white">1 free wash credit</span>,
-              valid for 30 days.
+              you get <span className="font-bold text-white">1 free wash credit</span>{" "}
+              (2 on Premium and Premium Plus), valid for 30 days.
             </p>
             <Link
               href="/app/signup"
