@@ -44,7 +44,7 @@ export function standardAmount(
 }
 
 export const PROMO_NOTE =
-  "🎉 Launch promo — plans start at ₦2,500 per wash. Offer valid for the promo period: the first 100 subscribers, with the promo price locked for your first 3 cycles.";
+  "🎉 Launch promo — plans start at ₦2,000 per wash. Offer valid for the promo period: the first 100 subscribers, with the promo price locked for your first 3 cycles.";
 
 /* Category pricing (migration_055, Mm 2026-12-22; standard revised
  * 2026-12-24): promo saves ₦500/wash on SUV/Large only.

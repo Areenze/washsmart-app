@@ -81,7 +81,7 @@ export default function NewAgentTicketPage() {
             id="asubj"
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
-            placeholder="e.g. Shyne isn't showing on my dashboard"
+            placeholder="e.g. A centre I referred isn't showing on my dashboard"
             className="w-full rounded-xl border border-white/10 bg-[#111a14] px-4 py-3"
           />
         </div>

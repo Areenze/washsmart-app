@@ -134,8 +134,8 @@ export default function PartnerLogin() {
             onChange={(e) => setIdentifier(e.target.value)}
             placeholder={
               mode === "owner"
-                ? "e.g. WS-2026-0001, you@example.com or 0803 123 4567"
-                : "e.g. WS-2026-0001"
+                ? "e.g. WS-2026-XXXX, you@example.com or 0803 123 4567"
+                : "e.g. WS-2026-XXXX"
             }
             autoComplete="username"
             className="mt-2 w-full rounded-xl border border-white/10 px-4 py-3 text-sm outline-none focus:border-[#ffffff]"

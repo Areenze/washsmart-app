@@ -1,4 +1,20 @@
 -- ============================================================
+-- ⛔ DO NOT RUN — ARCHIVED 2026-12-28 (cleanup sweep Block 3.5)
+-- ============================================================
+-- This is the October 2026 one-off test-data sweep. It contains
+-- live DELETE statements scoped to test records and auth users
+-- AS THEY EXISTED ON 2026-10-30. The database has moved on:
+-- AGT-001 is now Mm himself, AGT-003 is Divine Ogbonna, and
+-- migrations through 063 have run. Running this file now would
+-- delete real accounts and records. It is kept ONLY as a
+-- historical record of what the October sweep did.
+--
+-- Superseded by supabase/migration_064.sql, which deactivates
+-- (does not delete) the three test partners and AGT-004.
+-- Do not paste this file into the SQL Editor for any reason.
+-- ============================================================
+
+-- ============================================================
 -- sweep_test_data.sql — pre-launch test-data sweep (2026-10-30)
 -- Run in the Supabase dashboard: SQL Editor -> New query -> paste -> Run.
 -- NOT a migration. One-off cleanup after the Oct 2026 E2E rounds.

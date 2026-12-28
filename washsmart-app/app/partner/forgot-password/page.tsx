@@ -93,7 +93,7 @@ export default function PartnerForgotPassword() {
                 id="partner-id"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="e.g. WS-2026-0001, you@example.com or 0803 123 4567"
+                placeholder="e.g. WS-2026-XXXX, you@example.com or 0803 123 4567"
                 autoComplete="username"
                 className="mt-2 w-full rounded-xl border border-white/10 px-4 py-3 text-sm outline-none focus:border-[#ffffff]"
               />

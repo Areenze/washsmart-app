@@ -64,6 +64,11 @@ export function PartnersSection({
   mapLight?: boolean;
 }) {
   const [partners, setPartners] = useState<Partner[]>([]);
+  /* Directory fetch state: until it lands we must not claim "no
+   * partners yet" (false empty flash), and a failed fetch must not
+   * be dressed up as an empty network either. */
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [q, setQ] = useState("");
   const [reqEmail, setReqEmail] = useState("");
   const [reqArea, setReqArea] = useState("");
@@ -87,7 +92,15 @@ export function PartnersSection({
     } catch {
       /* ignore */
     }
-    (async () => setPartners(await listApprovedPartners()))();
+    (async () => {
+      try {
+        setPartners(await listApprovedPartners());
+      } catch {
+        setLoadError(true);
+      } finally {
+        setLoaded(true);
+      }
+    })();
     (async () => {
       try {
         const profile = await getProfile();
@@ -114,6 +127,9 @@ export function PartnersSection({
     );
   };
 
+  /* Honest zero state: directory loaded and genuinely empty
+   * (real signed partners = 0 until the first centre signs). */
+  const noPartners = loaded && !loadError && partners.length === 0;
   const query = q.trim().toLowerCase();
   const filtered = query
     ? partners.filter((p) =>
@@ -209,7 +225,9 @@ export function PartnersSection({
     <div>
       <h2 className="text-3xl font-bold">Find a WashSMART Partner</h2>
       <p className="mt-2 text-gray-400">
-        Choose an approved car-wash center near you.
+        {noPartners
+          ? "Our first partner centres are coming soon — join the waitlist and request coverage for your area below."
+          : "Choose an approved car-wash center near you."}
       </p>
 
       <form
@@ -239,9 +257,9 @@ export function PartnersSection({
       <div className="mt-10 text-center">
         <h3 className="text-2xl font-bold md:text-3xl">Partner Locations</h3>
         <p className="mx-auto mt-2 max-w-xl text-sm text-gray-400">
-          Every green pin is an approved WashSMART partner. Tap a pin for
-          details, or browse the nearby list below — we are continually
-          adding partner washes across Lagos.
+          {noPartners
+            ? "No partner centres are live yet. Approved centres will appear on this map as they sign — request your area below so we know where to go first."
+            : "Every green pin is an approved WashSMART partner. Tap a pin for details, or browse the nearby list below — we are continually adding partner washes across Lagos."}
         </p>
       </div>
 
@@ -253,7 +271,7 @@ export function PartnersSection({
           (see the rows memo above), nearest first, 10 at a time. It is
           also the safety net for partners without a GPS pin: they show
           here by area match and always via search, even though the map
-          cannot pin them (WS-2026-0003 was invisible before this list). */}
+          cannot pin them (a pinless centre was invisible before this list). */}
       {rows.length > 0 && (
         <div className="mt-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -341,7 +359,17 @@ export function PartnersSection({
         </p>
       )}
 
-      {query && filtered.length === 0 && (
+      {loaded && loadError && (
+        <div className="mt-6">
+          <EmptyState
+            icon="📍"
+            title="Couldn't load partner locations"
+            body="Please check your connection and refresh the page."
+          />
+        </div>
+      )}
+
+      {query && partners.length > 0 && filtered.length === 0 && (
         <div className="mt-6">
           <EmptyState
             icon="📍"
@@ -351,12 +379,12 @@ export function PartnersSection({
         </div>
       )}
 
-      {!query && partners.length === 0 && (
+      {noPartners && (
         <div className="mt-6">
           <EmptyState
             icon="📍"
-            title="No partners yet"
-            body="Newly approved partners will appear here automatically."
+            title="Partner centres coming soon"
+            body="We're signing our first approved wash centres across Lagos. Join the waitlist to hear when we launch near you, or request coverage for your area below."
           />
         </div>
       )}

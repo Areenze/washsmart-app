@@ -30,7 +30,7 @@ export default function FindAWashPage() {
         <div className="mt-10 rounded-3xl border border-[#20a957]/25 bg-[#0e2a1c] p-8 text-center">
           <p className="text-xl font-bold">Don&rsquo;t see your area yet?</p>
           <p className="mx-auto mt-2 max-w-xl text-sm text-gray-400">
-            We&rsquo;re adding approved wash centers across Lagos. Subscribe and
+            We&rsquo;re signing approved wash centers across Lagos. Subscribe and
             we&rsquo;ll notify you as the network grows near you.
           </p>
           <Link

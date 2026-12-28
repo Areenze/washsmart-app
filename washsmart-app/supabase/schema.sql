@@ -131,8 +131,10 @@ create table if not exists partners (
   email           text not null,
   -- Partner App login: Partner ID is the username (issued at approval).
   -- Production uses Supabase Auth; never store plain-text passwords.
-  partner_id      text not null unique,  -- e.g. 'WS-2026-0001'
-  password_hash   text,                  -- null until the partner sets it
+  partner_id      text not null unique,  -- e.g. 'WS-2026-XXXX'
+  -- NOTE: partners.password_hash was dropped in migration_063
+  -- (dead column, never used; Supabase Auth holds credentials).
+  -- Do not re-add it to this baseline.
   -- commercial terms: ₦ payout per verified wash, by vehicle class
   -- (migration_047; settlement_rate is the legacy flat column)
   settlement_rate integer not null default 1700,
