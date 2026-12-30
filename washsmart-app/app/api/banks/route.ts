@@ -8,10 +8,10 @@
  */
 
 import { NextResponse } from "next/server";
-import { bankCookieHeader, issueBankToken } from "@/lib/bank-guard";
+import { bankCookieHeader, issueBankToken  , paystackResolveSecret } from "@/lib/bank-guard";
 
 export async function GET(request: Request) {
-  const secret = process.env.PAYSTACK_SECRET_KEY;
+  const secret = paystackResolveSecret();
   if (!secret) {
     return Response.json(
       { ok: false, error: "Bank list is not configured yet." },

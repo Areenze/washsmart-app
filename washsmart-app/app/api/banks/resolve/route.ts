@@ -15,10 +15,10 @@
  */
 
 import { userClient } from "@/lib/api-auth";
-import { hasValidBankToken, rateLimited } from "@/lib/bank-guard";
+import { hasValidBankToken, rateLimited  , paystackResolveSecret } from "@/lib/bank-guard";
 
 export async function POST(request: Request) {
-  const secret = process.env.PAYSTACK_SECRET_KEY;
+  const secret = paystackResolveSecret();
   if (!secret) {
     return Response.json(
       { ok: false, error: "Account verification is not configured yet." },

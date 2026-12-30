@@ -15,6 +15,22 @@ import { createHmac, timingSafeEqual } from "crypto";
 const COOKIE = "ws_bank_ctx";
 const TTL_MS = 30 * 60 * 1000; // 30 minutes
 
+/* Bank-name resolution may run on the LIVE secret while subscriber
+ * payments stay on test keys (Mm, 2026-12-30): test mode caps account
+ * verification at 3/day, which throttles partner onboarding. Resolve
+ * is a free read-only lookup — no money moves. Set
+ * PAYSTACK_RESOLVE_SECRET_KEY (sk_live_…) in Vercel to enable; until
+ * then resolution falls back to PAYSTACK_SECRET_KEY as before. At
+ * full launch swap PAYSTACK_SECRET_KEY to live and this override
+ * becomes redundant. */
+export function paystackResolveSecret(): string | null {
+  return (
+    process.env.PAYSTACK_RESOLVE_SECRET_KEY ??
+    process.env.PAYSTACK_SECRET_KEY ??
+    null
+  );
+}
+
 function hmacKey(): string | null {
   return process.env.PAYSTACK_SECRET_KEY ?? null;
 }

@@ -19,7 +19,7 @@
 
 import { randomInt } from "crypto";
 import { adminClient } from "@/lib/supabase-admin";
-import { rateLimited } from "@/lib/bank-guard";
+import { rateLimited  , paystackResolveSecret } from "@/lib/bank-guard";
 import { normalizePhone } from "@/lib/phone";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -50,7 +50,7 @@ export async function POST(request: Request) {
       { status: 429 }
     );
   }
-  const secret = process.env.PAYSTACK_SECRET_KEY;
+  const secret = paystackResolveSecret();
   const admin = adminClient();
   if (!admin) {
     console.error("applications/submit: SUPABASE_SERVICE_ROLE_KEY not configured");
