@@ -71,8 +71,8 @@ export default function AdminDashboardPage() {
     <div>
       <h1 className="text-3xl font-bold">Dashboard</h1>
       <p className="mt-1 text-gray-400">
-        The WashSMART network at a glance — credit lifecycle and partner
-        network first.
+        The WashSMART network at a glance — real activity since 30 Dec 2026;
+        earlier test data is archived, not counted.
       </p>
 
       <h2 className="mb-3 mt-8 text-sm font-bold uppercase tracking-widest text-gray-500">

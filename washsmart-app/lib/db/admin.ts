@@ -80,6 +80,15 @@ async function nonSubscriberIds(
   return ids;
 }
 
+/* Real-era boundary (Mm, 2026-12-30): partner onboarding started
+ * 30 Dec 2026; everything before it is test data (test subscribers,
+ * test-mode payments, test washes). Dashboard totals and the activity
+ * feed exclude pre-boundary records so the board reads true. Records
+ * are NOT deleted — they stay archived in their tables and admin
+ * list pages. Pending payouts additionally require an approved
+ * partner, so suspended test partners never show as money owed. */
+export const REAL_ERA_START = "2026-12-30T00:00:00+01:00";
+
 export async function adminDashboardStats(): Promise<DashboardStats> {
   const db = getSupabase();
   const [
@@ -92,14 +101,15 @@ export async function adminDashboardStats(): Promise<DashboardStats> {
     apps,
     excluded,
   ] = await Promise.all([
-    db.from("profiles").select("id,created_at", { count: "exact" }),
-    db.from("subscriptions").select("status,washes_total,washes_remaining,renews_at"),
-    db.from("wash_transactions").select("id", { count: "exact", head: true }),
-    db.from("payments").select("amount"),
+    db.from("profiles").select("id,created_at", { count: "exact" }).gte("created_at", REAL_ERA_START),
+    db.from("subscriptions").select("status,washes_total,washes_remaining,renews_at").gte("created_at", REAL_ERA_START),
+    db.from("wash_transactions").select("id", { count: "exact", head: true }).gte("redeemed_at", REAL_ERA_START),
+    db.from("payments").select("amount").gte("paid_at", REAL_ERA_START),
     db
       .from("ledger_entries")
-      .select("amount,status")
-      .eq("kind", "wash_earning"),
+      .select("amount,status,partner:partners(status)")
+      .eq("kind", "wash_earning")
+      .gte("created_at", REAL_ERA_START),
     db
       .from("partners")
       .select("id", { count: "exact", head: true })
@@ -138,7 +148,11 @@ export async function adminDashboardStats(): Promise<DashboardStats> {
       0
     ),
     pendingPayouts: (ledger.data ?? [])
-      .filter((l) => l.status === "pending_settlement")
+      .filter(
+        (l) =>
+          l.status === "pending_settlement" &&
+          (l as any).partner?.status === "approved"
+      )
       .reduce((s, l) => s + (l.amount ?? 0), 0),
     activePartners: approvedPartners.count ?? 0,
     pendingApplications: apps.count ?? 0,
@@ -159,21 +173,25 @@ export async function adminActivity(limit = 12): Promise<ActivityItem[]> {
     db
       .from("payments")
       .select("amount,plan_name,paid_at,owner:profiles(name)")
+      .gte("paid_at", REAL_ERA_START)
       .order("paid_at", { ascending: false })
       .limit(5),
     db
       .from("wash_transactions")
       .select("redeemed_at,subscriber:profiles(name),partner:partners(name)")
+      .gte("redeemed_at", REAL_ERA_START)
       .order("redeemed_at", { ascending: false })
       .limit(5),
     db
       .from("partner_applications")
       .select("ref,created_at,payload")
+      .gte("created_at", REAL_ERA_START)
       .order("created_at", { ascending: false })
       .limit(4),
     db
       .from("subscriptions")
       .select("plan_name,amount,created_at,owner:profiles(name)")
+      .gte("created_at", REAL_ERA_START)
       .order("created_at", { ascending: false })
       .limit(4),
   ]);
