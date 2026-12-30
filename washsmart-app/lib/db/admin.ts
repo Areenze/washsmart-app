@@ -184,9 +184,9 @@ export async function adminActivity(limit = 12): Promise<ActivityItem[]> {
       .limit(5),
     db
       .from("partner_applications")
-      .select("ref,created_at,payload")
-      .gte("created_at", REAL_ERA_START)
-      .order("created_at", { ascending: false })
+      .select("ref,submitted_at,car_wash_name")
+      .gte("submitted_at", REAL_ERA_START)
+      .order("submitted_at", { ascending: false })
       .limit(4),
     db
       .from("subscriptions")
@@ -217,14 +217,11 @@ export async function adminActivity(limit = 12): Promise<ActivityItem[]> {
     });
   }
   for (const a of apps.data ?? []) {
-    const biz =
-      (a.payload as any)?.business?.carWashName ??
-      (a.payload as any)?.carWashName ??
-      "A partner";
+    const biz = (a as any).car_wash_name ?? "A partner";
     items.push({
       kind: "application",
       text: `New partner application — ${biz}`,
-      at: a.created_at,
+      at: (a as any).submitted_at,
       href: `/admin/applications/${a.ref}`,
     });
   }
