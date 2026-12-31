@@ -45,6 +45,65 @@ export default function ApplicationDetailPage() {
     message: string;
   } | null>(null);
   const [retryingLogin, setRetryingLogin] = useState(false);
+  const [verifyingBank, setVerifyingBank] = useState(false);
+  const [bankVerifyMsg, setBankVerifyMsg] = useState<string | null>(null);
+
+  /* Re-verify settlement bank name with Paystack (Mm, 2026-12-31):
+   * applications submitted while resolution ran on test keys carry a
+   * typed-in, unverified account name. This resolves the real name
+   * (live resolve key), stores it, and marks the application verified.
+   * Test-mode responses are shown but never stored as verified. */
+  const reverifyBank = async () => {
+    if (!app?.bank.bankCode || !app.bank.accountNumber) return;
+    setVerifyingBank(true);
+    setBankVerifyMsg(null);
+    try {
+      const { data: sess } = await getSupabase().auth.getSession();
+      const res = await fetch("/api/banks/resolve", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(sess.session
+            ? { authorization: `Bearer ${sess.session.access_token}` }
+            : {}),
+        },
+        body: JSON.stringify({
+          accountNumber: app.bank.accountNumber,
+          bankCode: app.bank.bankCode,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        setBankVerifyMsg(json.error ?? "Verification failed. Try again.");
+        return;
+      }
+      if (json.testMode) {
+        setBankVerifyMsg(
+          `Paystack returned “${json.accountName}” in TEST mode — not stored as verified.`
+        );
+        return;
+      }
+      const { error } = await getSupabase()
+        .from("partner_applications")
+        .update({
+          bank_account_name: json.accountName,
+          bank_verified: true,
+        })
+        .eq("ref", ref);
+      if (error) {
+        setBankVerifyMsg(
+          `Resolved “${json.accountName}” but saving failed: ${error.message}`
+        );
+        return;
+      }
+      setBankVerifyMsg(`✓ Verified with Paystack: ${json.accountName}`);
+      await load();
+    } catch {
+      setBankVerifyMsg("Verification unavailable right now. Try again.");
+    } finally {
+      setVerifyingBank(false);
+    }
+  };
 
   const load = async () => {
     const [a, i] = await Promise.all([
@@ -319,6 +378,24 @@ export default function ApplicationDetailPage() {
             ],
           ]}
         />
+        {app.bank.bankCode && app.bank.accountNumber && (
+          <div className="mt-3">
+            <button
+              onClick={reverifyBank}
+              disabled={verifyingBank}
+              className="rounded-xl bg-[#20a957] px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+            >
+              {verifyingBank
+                ? "Verifying…"
+                : app.bank.verified
+                  ? "Re-verify bank name with Paystack"
+                  : "Verify bank name with Paystack"}
+            </button>
+            {bankVerifyMsg && (
+              <p className="mt-2 text-sm text-gray-300">{bankVerifyMsg}</p>
+            )}
+          </div>
+        )}
         <Section h="Operations" />
         <Rows
           rows={[
