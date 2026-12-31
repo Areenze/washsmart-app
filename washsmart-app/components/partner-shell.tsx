@@ -122,6 +122,47 @@ export default function PartnerShell({ children }: { children: ReactNode }) {
   }
 
   const partner = ctx?.partner ?? null;
+
+  /* Suspended partners get no portal (Mm, 2026-12-31: suspended test
+   * partner Shyne Car Wash could still log in and see earnings).
+   * Suspension already removed them from the directory and redeem_wash
+   * refuses them; the shell now closes the visible half too — no
+   * dashboard, scan, earnings or staff pages until re-approved. */
+  if (partner && partner.partnerStatus !== "approved") {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#0a0a0a] px-6">
+        <section className="w-full max-w-md rounded-3xl border border-white/10 bg-[#111] p-8 text-center">
+          <p className="text-sm font-bold uppercase tracking-widest text-amber-300">
+            Partner account suspended
+          </p>
+          <h1 className="mt-3 text-2xl font-extrabold text-white">
+            {partner.name}
+          </h1>
+          <p className="mt-3 text-gray-400">
+            This partner account is not active, so the portal, QR scanning
+            and earnings are unavailable. If you believe this is a mistake,
+            contact WashSMART support.
+          </p>
+          <a
+            href="mailto:support@washsmart.ng"
+            className="mt-5 block font-bold text-[#48d87c]"
+          >
+            support@washsmart.ng
+          </a>
+          <button
+            onClick={async () => {
+              await partnerLogout();
+              router.replace("/partner");
+            }}
+            className="mt-6 w-full rounded-full bg-[#f5f5f5] px-6 py-3 font-bold text-[#0a0a0a]"
+          >
+            Log out
+          </button>
+        </section>
+      </main>
+    );
+  }
+
   const isAttendant = ctx?.role === "attendant";
   const primaryTabs = isAttendant ? ATTENDANT_TABS : OWNER_PRIMARY_TABS;
   const moreTabs = isAttendant ? [] : OWNER_MORE_TABS;
