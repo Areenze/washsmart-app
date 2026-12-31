@@ -17,6 +17,12 @@ import { sendOtp } from "@/lib/termii";
 
 const MAX_SENDS_PER_HOUR = 5;
 const MAX_SENDS_PER_NUMBER_PER_HOUR = 3;
+/* Global ceiling (Mm, 2026-12-31, SMS-drain reel check): per-user and
+ * per-number caps still let many free accounts texting many distinct
+ * numbers drain the Termii balance 3-at-a-time. This caps total OTP
+ * sends across the whole platform per rolling hour. 100/hr is far
+ * above real volume at launch; raise as subscribers grow. */
+const MAX_SENDS_GLOBAL_PER_HOUR = 100;
 
 export async function POST(request: Request) {
   const auth = await userClient(request);
@@ -92,6 +98,30 @@ export async function POST(request: Request) {
         ok: false,
         error:
           "Too many codes have been sent to that number. Please wait a while and try again.",
+      },
+      { status: 429 }
+    );
+  }
+
+  // Global cap across all accounts and numbers.
+  const { count: globalCount, error: globalCountError } = await admin
+    .from("phone_verifications")
+    .select("id", { count: "exact", head: true })
+    .gte("created_at", hourAgo);
+  if (globalCountError) {
+    console.error("verify-phone/send: global count failed", globalCountError);
+    return Response.json(
+      { ok: false, error: "Could not send the code. Please try again." },
+      { status: 500 }
+    );
+  }
+  if ((globalCount ?? 0) >= MAX_SENDS_GLOBAL_PER_HOUR) {
+    console.error("verify-phone/send: GLOBAL OTP CAP HIT — possible SMS-drain attack");
+    return Response.json(
+      {
+        ok: false,
+        error:
+          "Verification is temporarily unavailable. Please try again later.",
       },
       { status: 429 }
     );
